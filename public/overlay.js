@@ -172,9 +172,32 @@ function render(item) {
   lt.classList.toggle('wide', wide);
   // A short list of references: the box hugs the list instead of spreading it out.
   lt.classList.toggle('snug', item.src === 'scriptures');
-  lt.classList.toggle('full', theme?.layout === 'full');
+  // Split screen uses the full screen look, in the half the camera doesn't use.
+  const split = theme?.layout === 'split';
+  lt.classList.toggle('full', theme?.layout === 'full' || split);
+  lt.classList.toggle('split', split);
+  lt.classList.toggle('cam-right', theme?.splitSide === 'right');
+  stage.classList.toggle('split-on', split);
+  placeSplitHole();
   autoFit();
 }
+
+// Split screen: the backdrop covers everything except where OBS puts the camera.
+let camAspect = 16 / 9;
+function placeSplitHole() {
+  const H = stage.offsetHeight || 1080;
+  let w = 960, h = H;
+  if (theme?.splitFit === 'fit') {
+    h = Math.min(H, w / camAspect);
+    w = h * camAspect;
+  }
+  const hole = document.getElementById('splitHole').style;
+  hole.left = `${(theme?.splitSide === 'right' ? 960 : 0) + (960 - w) / 2}px`;
+  hole.top = `${(H - h) / 2}px`;
+  hole.width = `${w}px`;
+  hole.height = `${h}px`;
+}
+window.addEventListener('resize', placeSplitHole);
 
 // Shrink long passages so they never overflow the lower third (or the screen).
 function autoFit() {
@@ -219,6 +242,7 @@ function show(item) {
 
   if (!item) {
     lt.classList.remove('show');
+    stage.classList.remove('split-on');
     clearInterval(countdownTimer);
     return;
   }
@@ -233,6 +257,8 @@ function show(item) {
 }
 
 function onState(s) {
+  const aspect = Number(s.obs?.aspect) || 16 / 9;
+  if (aspect !== camAspect) { camAspect = aspect; placeSplitHole(); }
   if (JSON.stringify(s.theme) !== JSON.stringify(theme)) {
     theme = s.theme;
     applyTheme(theme);
@@ -320,6 +346,9 @@ if (new URLSearchParams(location.search).has('preview')) {
       body: JSON.stringify({ w: window.innerWidth, h: window.innerHeight }),
     }).catch(() => {}), 500);
   };
-  window.addEventListener('resize', reportSize);
-  reportSize();
+  // Only from OBS itself: the page opened in a normal browser window to try it out isn't the stream.
+  if (window.obsstudio) {
+    window.addEventListener('resize', reportSize);
+    reportSize();
+  }
 }

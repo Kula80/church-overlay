@@ -68,7 +68,7 @@ open `http://<streaming-pc-ip>:5500` (allow Node through Windows Firewall).
 | **Names** | Speaker or worship leader name tags. Save the regulars once and reuse them. Choose the letter case (CAPS, Capitalize Each Word, lowercase) separately for the name and the title. |
 | **Messages** | Announcements, prayer lines, and so on, with Show and Hide buttons for each. Also the **💝 Giving** slide (MoMo and bank details with a QR code) and the **📰 Scrolling ticker**. |
 | **Countdown** | "Service begins in 04:59", counting to a set time or for a number of minutes. |
-| **Style** | Colours, font, size, position, width and animation, applied live. Also the full screen background, corner logo, phone link, Stream Deck buttons and backup. |
+| **Style** | Colours, font, size, position, width and animation, applied live. Also the full screen background, split screen, corner logo, phone link, Stream Deck buttons and backup. |
 
 ### Order of service
 
@@ -153,6 +153,21 @@ screen right now. Full screen covers the whole picture with the box colour and s
 (lined up with *Align*), for verses, lyrics, notes, name tags and the countdown. Set how see-through the
 backdrop is with *Full screen background opacity* on the Style tab
 (lower it to let the camera show through).
+
+### Split screen
+
+**Layout: Split screen** puts the camera on one half of the picture and the verse, song or sermon point on
+the other. While something is on screen the camera moves into its half; when you hide it, the camera goes
+back to full size by itself. On the Style tab choose:
+
+- **Camera side**: camera left and text right, or the other way round.
+- **Camera picture**: *Crop to fill* (the default) fills the half and trims the sides of the picture.
+  *Shrink to fit* shows the whole camera picture, smaller, with space above and below it.
+
+There's nothing to set up in the app: it finds OBS and the camera (the biggest camera in the scene on air)
+by itself. It needs OBS 28 or newer with its remote control switched on, once per computer: in OBS open
+**Tools → WebSocket Server Settings**, tick **Enable WebSocket server** and press **OK**. If that's not
+done, a warning under the preview says so.
 
 ### Today's scriptures
 
@@ -269,6 +284,7 @@ Uploading a song with the same title again replaces the old copy instead of addi
 ## Files
 
 - `server.js`: the local server
+- `obs.js`: talks to OBS for split screen
 - `public/`: overlay and control panel
 - `public/richtext.js`, `public/rich.css`: the Word-style text styling
 - `data/`: your saved notes, names, messages, style and Bible cache (back this folder up)

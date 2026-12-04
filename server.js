@@ -44,8 +44,10 @@ const DEFAULT_THEME = {
   font: "'Segoe UI', Arial, sans-serif",
   fontScale: 1,
   animation: 'slide',    // slide | fade
-  layout: 'lower',       // lower | full (full screen)
+  layout: 'lower',       // lower | full (full screen) | split (camera on one half, text on the other)
   fullOpacity: 0.9,      // full screen backdrop
+  splitSide: 'left',     // split screen: the camera's half
+  splitFit: 'crop',      // split screen: crop (fill the half) | fit (whole camera picture)
 };
 
 function readJSON(file, fallback) {
@@ -121,9 +123,20 @@ function autoTick() {
 setInterval(autoTick, 1000);
 
 const clients = new Set();
-function broadcast() {
+function sendState() {
   const msg = `data: ${JSON.stringify(state)}\n\n`;
   for (const res of clients) res.write(msg);
+}
+// OBS remote control for split screen; it tells the panels when it connects or something goes wrong.
+let obs = null;
+obs = require('./obs')(DATA, () => { if (obs) { state.obs = obs.info(); sendState(); } });
+state.obs = obs.info();
+function broadcast() {
+  state.obs = obs.info();
+  sendState();
+  // Split screen moves the camera only while something is on screen.
+  const t = state.theme;
+  obs.sync({ use: t.layout === 'split', on: t.layout === 'split' && !!state.live, side: t.splitSide, fit: t.splitFit });
 }
 
 function readBody(req, limit = 50e6) {

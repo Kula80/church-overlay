@@ -119,6 +119,7 @@ function onState(s) {
   if (s.auto) renderAuto(s.auto);
   if (s.ticker) renderTicker(s.ticker);
   if (s.logo) renderLogo(s.logo);
+  renderObs(s.obs);
 }
 
 function connect() {
@@ -1514,19 +1515,22 @@ $('#cdStartTime').addEventListener('click', () => {
 
 // ---------- Style ----------
 const styleForm = $('#styleForm');
+const themeForms = [styleForm, $('#splitForm')];
 function fillStyleForm() {
-  for (const el of styleForm.elements) {
+  for (const form of themeForms) for (const el of form.elements) {
     if (el.name && document.activeElement !== el && theme[el.name] !== undefined) el.value = theme[el.name];
   }
 }
 const pushTheme = debounce(patch => api.send('POST', '/api/theme', { theme: patch }), 80);
 let pendingTheme = {};
-styleForm.addEventListener('input', e => {
-  const el = e.target;
-  pendingTheme[el.name] = el.type === 'range' ? Number(el.value) : el.value;
-  pushTheme(pendingTheme);
-});
-styleForm.addEventListener('change', () => { pendingTheme = {}; });
+for (const form of themeForms) {
+  form.addEventListener('input', e => {
+    const el = e.target;
+    pendingTheme[el.name] = el.type === 'range' ? Number(el.value) : el.value;
+    pushTheme(pendingTheme);
+  });
+  form.addEventListener('change', () => { pendingTheme = {}; });
+}
 // Lower third or full screen, and alignment, switched straight away (also for what is on screen now).
 function markLayout() {
   const layout = theme.layout || 'lower';
@@ -1549,6 +1553,16 @@ $('#alignSeg').addEventListener('click', e => {
   api.send('POST', '/api/theme', { theme: { position } });
 });
 $('#styleReset').addEventListener('click', () => api.send('POST', '/api/theme', { reset: true }));
+
+// ---------- Split screen ----------
+// The app finds OBS and the camera by itself, so the panel only speaks up when something is wrong.
+let obsInfo = null;
+function renderObs(o) {
+  if (o) obsInfo = o;
+  const problem = theme?.layout === 'split' && obsInfo?.error;
+  $('#splitWarn').classList.toggle('hidden', !problem);
+  $('#splitWarn').textContent = problem ? `⚠ Split screen: ${obsInfo.error}` : '';
+}
 $('#styleTest').addEventListener('click', () => goLive({
   type: 'bible',
   src: 'test',

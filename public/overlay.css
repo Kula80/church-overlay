@@ -236,6 +236,19 @@ html, body {
   margin-bottom: 0.2em;
 }
 
+/* Split screen: the text takes the half the camera doesn't use, and the backdrop
+   covers everything but the camera (a hole with a very wide shadow around it). */
+.lt.full.split { left: 960px; right: 0; padding: 60px 70px; background: none; font-size: calc(54px * var(--scale) * var(--fit, 1)); }
+.lt.full.split.cam-right { left: 0; right: 960px; }
+.split-hole {
+  position: absolute;
+  box-shadow: 0 0 0 4000px var(--fullbg);
+  opacity: 0;
+  transition: opacity 0.35s ease;
+  pointer-events: none;
+}
+#stage.split-on .split-hole { opacity: 1; }
+
 /* Content sits above the full screen background layer. */
 .lt-tag, .lt-box { position: relative; z-index: 1; }
 .lt-bg { display: none; }

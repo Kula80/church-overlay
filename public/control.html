@@ -494,6 +494,24 @@ Prayer line: 024 000 0000"></textarea>
         </div>
         <div class="hint" id="bgStatus"></div>
 
+        <div class="section-label">🎥 Split screen</div>
+        <p class="hint">Camera on one half, text on the other. Choose <b>Split screen</b> under the preview; the camera
+          moves into its half while something is on screen and goes back to full size when you hide it.</p>
+        <form id="splitForm" class="style-grid" autocomplete="off">
+          <label>Camera side
+            <select name="splitSide">
+              <option value="left">Camera left, text right</option>
+              <option value="right">Camera right, text left</option>
+            </select>
+          </label>
+          <label>Camera picture
+            <select name="splitFit">
+              <option value="crop">Crop to fill (no empty space)</option>
+              <option value="fit">Shrink to fit (whole picture)</option>
+            </select>
+          </label>
+        </form>
+
         <div class="section-label">⛪ Corner logo</div>
         <div class="row">
           <label class="inline">Picture <input type="file" id="logoFile" accept="image/*"></label>
@@ -567,11 +585,13 @@ Prayer line: 024 000 0000"></textarea>
         <button class="btn small" id="orderAdd" type="button" title="Add what's on screen to the order of service">+ Add to order</button></p>
       <p class="fit-warn hidden" id="fitWarn" role="alert"></p>
       <p class="fit-warn hidden" id="screenWarn" role="alert"></p>
+      <p class="fit-warn hidden" id="splitWarn" role="alert"></p>
       <div class="layout-row">
         <div class="seg" id="layoutSeg">
           <span class="seg-label">Layout:</span>
           <button class="btn small" type="button" data-layout="lower">Lower third</button>
           <button class="btn small" type="button" data-layout="full">Full screen</button>
+          <button class="btn small" type="button" data-layout="split">Split screen</button>
         </div>
         <div class="seg" id="alignSeg">
           <span class="seg-label">Align:</span>
