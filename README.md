@@ -46,6 +46,9 @@ Then open http://localhost:5500 in your browser.
 1. **Overlay:** In your scene, click **+** → **Browser**.
    - URL: `http://localhost:5500/overlay.html`
    - Width `1920`, Height `1080`
+   - Then right-click the source → **Transform → Fit to screen**, so it covers the whole picture.
+     Don't drag or resize it by hand: Full screen can only fill the Browser source's own box.
+     If the size is wrong, the control panel shows a warning under the preview.
    - Keep it at the top of the source list so it sits over the camera.
 2. **Control panel inside OBS (optional):** **Docks → Custom Browser Docks…**
    - Name: `Church Overlay`, URL: `http://localhost:5500/control.html`

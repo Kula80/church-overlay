@@ -309,4 +309,17 @@ if (new URLSearchParams(location.search).has('preview')) {
 } else {
   // EventSource reconnects by itself if the server restarts.
   new EventSource('/events').onmessage = e => onState(JSON.parse(e.data));
+  // Tell the control panel how big the OBS Browser source is, so it can warn when
+  // it isn't 16:9 (full screen can only fill the source, not the whole picture).
+  let sizeTimer = null;
+  const reportSize = () => {
+    clearTimeout(sizeTimer);
+    sizeTimer = setTimeout(() => fetch('/api/screen', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ w: window.innerWidth, h: window.innerHeight }),
+    }).catch(() => {}), 500);
+  };
+  window.addEventListener('resize', reportSize);
+  reportSize();
 }

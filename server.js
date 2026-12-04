@@ -241,6 +241,17 @@ const server = http.createServer(async (req, res) => {
 
     if (p === '/api/state' && req.method === 'GET') return send(res, 200, state);
 
+    // Size of the overlay page in OBS, so the control panel can warn when it isn't 16:9.
+    if (p === '/api/screen' && req.method === 'POST') {
+      const { w, h } = await readBody(req);
+      const screen = { w: Math.round(Number(w)) || 0, h: Math.round(Number(h)) || 0 };
+      if (screen.w > 0 && screen.h > 0 && (screen.w !== state.screen?.w || screen.h !== state.screen?.h)) {
+        state.screen = screen;
+        broadcast();
+      }
+      return send(res, 200, { ok: true });
+    }
+
     if (p === '/api/live' && req.method === 'POST') {
       const { live } = await readBody(req);
       state.live = live || null;

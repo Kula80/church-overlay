@@ -85,6 +85,18 @@ window.addEventListener('message', e => {
   if (e.origin === location.origin && e.data?.fit) showFit(live ? e.data.fit : null);
 });
 
+// The OBS Browser source must be 16:9 (1920x1080), or Full screen only fills part of the picture.
+function showScreen(sc) {
+  const el = $('#screenWarn');
+  const off = !!sc?.w && !!sc?.h && Math.abs(sc.w / sc.h - 16 / 9) > 0.03;
+  el.classList.toggle('hidden', !off);
+  el.textContent = off
+    ? `⚠ The OBS Browser source is ${sc.w}×${sc.h}, not 1920×1080, so Full screen won't cover the whole picture. `
+      + 'In OBS, double-click the Browser source, set Width 1920 and Height 1080, press OK, '
+      + 'then right-click it → Transform → Fit to screen.'
+    : '';
+}
+
 let connected = true;
 function onState(s) {
   live = s.live;
@@ -103,6 +115,7 @@ function onState(s) {
   markScripturesStale();
   fillStyleForm();
   markLayout();
+  showScreen(s.screen);
   if (s.auto) renderAuto(s.auto);
   if (s.ticker) renderTicker(s.ticker);
   if (s.logo) renderLogo(s.logo);
