@@ -31,10 +31,12 @@ function obsSettings() {
 module.exports = function createObs(dataDir, onChange) {
   // Where the camera was before split screen moved it, kept on disk in case of a power cut.
   const file = path.join(dataDir, 'obs.json');
+  // shapes: the split shape you arranged yourself in OBS, for each scene.
   let saved = null;
-  try { saved = JSON.parse(fs.readFileSync(file, 'utf8')).saved || null; } catch {}
+  let shapes = {};
+  try { ({ saved = null, shapes = {} } = JSON.parse(fs.readFileSync(file, 'utf8'))); } catch {}
   const save = () => {
-    fs.writeFileSync(`${file}.tmp`, JSON.stringify({ saved }, null, 2));
+    fs.writeFileSync(`${file}.tmp`, JSON.stringify({ saved, shapes }, null, 2));
     fs.renameSync(`${file}.tmp`, file);
   };
 
@@ -73,7 +75,8 @@ module.exports = function createObs(dataDir, onChange) {
       try { m = JSON.parse(e.data); } catch { return; }
       if (m.op === 0) {
         // Hello: answer with the password, worked out the way OBS asks.
-        const d = { rpcVersion: 1, eventSubscriptions: 0 };
+        // Told when the scene on air changes, so the camera in the new scene is moved too.
+        const d = { rpcVersion: 1, eventSubscriptions: 1 << 2 };
         const a = m.d.authentication;
         if (a) d.authentication = sha256(sha256(password + a.salt) + a.challenge);
         sock.send(JSON.stringify({ op: 1, d }));
@@ -81,6 +84,8 @@ module.exports = function createObs(dataDir, onChange) {
         applied = null; // the camera may need putting back after a restart
         setStatus({ connected: true, error: '' });
         sync();
+      } else if (m.op === 5) {
+        if (m.d.eventType === 'CurrentProgramSceneChanged') { applied = null; sync(); }
       } else if (m.op === 7) {
         const p = pending.get(m.d.requestId);
         if (!p) return;
@@ -115,12 +120,24 @@ module.exports = function createObs(dataDir, onChange) {
     });
   }
 
-  async function restore() {
+  const settable = from => {
     const t = {};
-    for (const k of SETTABLE) if (saved.transform[k] !== undefined) t[k] = saved.transform[k];
+    for (const k of SETTABLE) if (from[k] !== undefined) t[k] = from[k];
     // OBS refuses a bounds box smaller than 1, which is what it reports when there is none.
     if (!(t.boundsWidth >= 1)) delete t.boundsWidth;
     if (!(t.boundsHeight >= 1)) delete t.boundsHeight;
+    return t;
+  };
+
+  // back: 'fill' puts the camera over the whole screen (like OBS's "Fit to screen"), whatever its resolution;
+  // 'before' puts it exactly where it was.
+  async function restore(back = 'fill') {
+    let t = settable(saved.transform);
+    if (back === 'fill') {
+      const v = await call('GetVideoSettings');
+      t = { positionX: 0, positionY: 0, rotation: 0, alignment: 5, boundsType: 'OBS_BOUNDS_SCALE_INNER', boundsAlignment: 0,
+        boundsWidth: v.baseWidth, boundsHeight: v.baseHeight, cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0 };
+    }
     try {
       await call('SetSceneItemTransform', { sceneName: saved.scene, sceneItemId: saved.itemId, sceneItemTransform: t });
     } catch (e) {
@@ -146,9 +163,27 @@ module.exports = function createObs(dataDir, onChange) {
     return best.sceneItemId;
   }
 
-  async function split(side, fit) {
+  // Does this scene show the scripture side of the overlay? A scene with only the Main overlay
+  // (overlay.html?scene=main: preacher, names bar, ticker, logo) or its parts on their own keeps its camera whole. With no overlay
+  // found in the scene at all (e.g. it sits in a nested scene) it can't tell, so it splits as before.
+  async function showsText(scene) {
+    const { sceneItems } = await call('GetSceneItemList', { sceneName: scene });
+    let overlays = 0;
+    for (const i of sceneItems) {
+      if (i.sceneItemEnabled === false || !/browser/i.test(i.inputKind || '')) continue;
+      let url = '';
+      try { url = (await call('GetInputSettings', { inputName: i.sourceName })).inputSettings?.url || ''; } catch {}
+      if (!/overlay\.html/i.test(url)) continue;
+      overlays++;
+      if (!/[?&]scene=(main|name|social|ticker|logo)\b/i.test(url)) return true;
+    }
+    return overlays === 0;
+  }
+
+  async function split(side, fit, back) {
     const { currentProgramSceneName: scene } = await call('GetCurrentProgramScene');
-    if (saved && saved.scene !== scene) await restore();
+    if (saved && saved.scene !== scene) await restore(back);
+    if (!(await showsText(scene))) { if (saved) await restore(back); return; }
     // While split, the camera has been moved, so keep using the one already found.
     const itemId = saved ? saved.itemId : await findCamera(scene);
     const { sceneItemTransform: now } = await call('GetSceneItemTransform', { sceneName: scene, sceneItemId: itemId });
@@ -156,6 +191,12 @@ module.exports = function createObs(dataDir, onChange) {
     const v = await call('GetVideoSettings');
     const W = v.baseWidth, H = v.baseHeight, half = W / 2;
     const sw = now.sourceWidth || W, sh = now.sourceHeight || H;
+    status.aspect = sw / sh;
+    // The shape you arranged yourself for this scene comes first.
+    if (shapes[scene]) {
+      await call('SetSceneItemTransform', { sceneName: scene, sceneItemId: itemId, sceneItemTransform: settable(shapes[scene]) });
+      return;
+    }
     const x = side === 'right' ? half : 0;
     let t;
     if (fit === 'crop') {
@@ -170,7 +211,25 @@ module.exports = function createObs(dataDir, onChange) {
     }
     Object.assign(t, { rotation: 0, alignment: 5, boundsType: 'OBS_BOUNDS_NONE' });
     await call('SetSceneItemTransform', { sceneName: scene, sceneItemId: itemId, sceneItemTransform: t });
-    status.aspect = sw / sh;
+  }
+
+  // Keeps how the camera sits in OBS right now (while split) as this scene's split shape.
+  async function remember() {
+    if (!status.connected) throw new Error('OBS is not connected.');
+    if (!saved) throw new Error('Put something on screen in split screen first, arrange the camera in OBS, then press this.');
+    const { sceneItemTransform: now } = await call('GetSceneItemTransform', { sceneName: saved.scene, sceneItemId: saved.itemId });
+    shapes[saved.scene] = now;
+    save();
+    onChange();
+    return saved.scene;
+  }
+  // Back to the automatic half-screen shape. Showing now: moved there at once.
+  function forget() {
+    shapes = {};
+    save();
+    applied = null;
+    onChange();
+    return sync();
   }
 
   // Moves the camera into its half while a split screen item is showing, and back afterwards.
@@ -181,12 +240,12 @@ module.exports = function createObs(dataDir, onChange) {
     if (!started && (want.use || saved)) connect();
     queue = queue.then(async () => {
       if (!status.connected) return;
-      const { on, side, fit } = wanted;
+      const { on, side, fit, back } = wanted;
       const key = on ? `${side}|${fit}` : 'off';
       if (key === applied) return;
       try {
-        if (key === 'off') { if (saved) await restore(); }
-        else await split(side, fit);
+        if (key === 'off') { if (saved) await restore(back); }
+        else await split(side, fit, back);
         applied = key;
         setStatus({ error: '' });
       } catch (e) {
@@ -199,6 +258,6 @@ module.exports = function createObs(dataDir, onChange) {
 
   // Closed in the middle of a split last time: put the camera back as soon as OBS is there.
   if (saved) connect();
-  const info = () => ({ ...status, split: !!saved });
-  return { info, sync };
+  const info = () => ({ ...status, split: !!saved, shapes: Object.keys(shapes) });
+  return { info, sync, remember, forget };
 };

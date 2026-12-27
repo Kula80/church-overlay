@@ -39,15 +39,16 @@ const DEFAULT_THEME = {
   bottom: 70,            // px from bottom of a 1080p canvas
   accent: '#d4a017',
   bg: '#0f1b2d',
-  bgOpacity: 0.88,
+  bgOpacity: 1,
   text: '#ffffff',
   font: "'Segoe UI', Arial, sans-serif",
   fontScale: 1,
   animation: 'slide',    // slide | fade
   layout: 'lower',       // lower | full (full screen) | split (camera on one half, text on the other)
-  fullOpacity: 0.9,      // full screen backdrop
+  fullOpacity: 1,        // full screen backdrop
   splitSide: 'left',     // split screen: the camera's half
   splitFit: 'crop',      // split screen: crop (fill the half) | fit (whole camera picture)
+  splitBack: 'fill',     // afterwards the camera: fill (the whole screen, exactly) | before (where it was)
 };
 
 function readJSON(file, fallback) {
@@ -78,6 +79,9 @@ const state = {
   live: null,
   theme: { ...DEFAULT_THEME, ...readJSON('theme.json', {}) },
 };
+// Earlier versions were slightly see-through by default (0.88 and 0.9): now solid unless changed by hand.
+if (state.theme.bgOpacity === 0.88) state.theme.bgOpacity = 1;
+if (state.theme.fullOpacity === 0.9) state.theme.fullOpacity = 1;
 // Notes, saved names, messages, history - anything the control panel keeps.
 const store = readJSON('store.json', {});
 
@@ -93,10 +97,49 @@ const AUTO_SRC = 'auto';
 
 // Scrolling ticker along the bottom: separate from the lower third, so both can show.
 // The text is kept, but it always starts off.
-state.ticker = { text: '', label: '', speed: 120, ...readJSON('ticker.json', {}), on: false };
+// labelBg: the label's colour ('' = the accent colour). labelShape: square | rounded | pill | slant.
+// hideForNames: the scroller steps away while a name or the preacher is showing, then comes back.
+state.ticker = { text: '', label: '', speed: 120, labelBg: '', labelShape: 'square', hideForNames: true, ...readJSON('ticker.json', {}), on: false };
 // Church logo (or name) in a corner of the stream, kept on across restarts.
-state.logo = { on: false, image: '', text: '', corner: 'top-right', size: 10, opacity: 0.9, ...readJSON('logo.json', {}) };
+// style: plain | glow | badge (white circle) | card (white card) | dark (card in the box colour).
+// original: the picture as uploaded, kept when its background was taken out, so it can be put back.
+state.logo = { on: false, image: '', original: '', cutout: '', cutHoles: true, text: '', corner: 'top-right', size: 10, opacity: 1, style: 'plain', ...readJSON('logo.json', {}) };
+if (state.logo.opacity === 0.9) state.logo.opacity = 1; // the old default
+// Preacher's name and sermon title: a small bar that stays up the whole sermon.
+// The words are kept, but it always starts hidden.
+const prSaved = readJSON('preacher.json', {});
+state.preacher = {
+  name: '', title: '', orig: null, size: 100, ...prSaved, on: false,
+  // Its own timer, like the one for names: show for a while, hide for a while, repeat.
+  timer: { showFor: 30, showUnit: 'sec', hideFor: 10, hideUnit: 'min', ...prSaved.timer, on: false, hideAt: null, nextAt: null },
+};
+// Social media handles that take turns in a corner, kept on across restarts like the logo.
+// bg: one colour for every handle ('' = each platform's own colour). shape: square | rounded | pill | slant.
+state.social = { on: false, items: [], seconds: 6, size: 100, corner: 'ticker', bg: '', shape: 'pill', ...readJSON('social.json', {}) };
 const saveTicker = () => { const { on, ...t } = state.ticker; writeJSON('ticker.json', t); };
+function savePreacher() {
+  const { name, title, orig, size, offset, timer: { showFor, showUnit, hideFor, hideUnit } } = state.preacher;
+  writeJSON('preacher.json', { name, title, orig, size, offset, timer: { showFor, showUnit, hideFor, hideUnit } });
+}
+function stopPreacherTimer() { Object.assign(state.preacher.timer, { on: false, hideAt: null, nextAt: null }); }
+function preacherTick() {
+  const p = state.preacher, t = p.timer, now = Date.now();
+  if (!t.on) return false;
+  if (t.hideAt && now >= t.hideAt) {
+    p.on = false;
+    t.hideAt = null;
+    t.nextAt = now + t.hideFor * UNIT_MS[t.hideUnit];
+    return true;
+  }
+  if (t.nextAt && now >= t.nextAt) {
+    p.on = true;
+    t.hideAt = now + t.showFor * UNIT_MS[t.showUnit];
+    t.nextAt = null;
+    return true;
+  }
+  return false;
+}
+const SOCIAL_CORNERS = ['ticker', 'top-left', 'top-right', 'bottom-left', 'bottom-right'];
 function saveAuto() {
   const { showFor, showUnit, hideFor, hideUnit } = state.auto;
   writeJSON('auto.json', { showFor, showUnit, hideFor, hideUnit });
@@ -118,6 +161,7 @@ function autoTick() {
     a.nextAt = null;
     changed = true;
   }
+  if (preacherTick()) changed = true;
   if (changed) broadcast();
 }
 setInterval(autoTick, 1000);
@@ -136,7 +180,15 @@ function broadcast() {
   sendState();
   // Split screen moves the camera only while something is on screen.
   const t = state.theme;
-  obs.sync({ use: t.layout === 'split', on: t.layout === 'split' && !!state.live, side: t.splitSide, fit: t.splitFit });
+  // A name is a lower third over the camera, so it never splits the screen.
+  obs.sync({ use: t.layout === 'split', on: t.layout === 'split' && !!state.live && state.live.type !== 'name', side: t.splitSide, fit: t.splitFit,
+    back: t.splitBack === 'before' ? 'before' : 'fill' });
+}
+
+// Where the name or social media was dragged to, from where it normally sits (screen pixels, kept on screen).
+function screenOffset(o) {
+  const n = (v, max) => Math.min(max, Math.max(-max, Math.round(Number(v) || 0)));
+  return { x: n(o?.x, 1920), y: n(o?.y, 1080) };
 }
 
 function readBody(req, limit = 50e6) {
@@ -182,11 +234,14 @@ function storeChanged(key, from) {
   for (const res of clients) res.write(msg);
 }
 
-const REMOTE = ['next', 'prev', 'clear', 'order-next', 'order-prev', 'ticker-on', 'ticker-off', 'logo-on', 'logo-off'];
+const REMOTE = ['next', 'prev', 'clear', 'order-next', 'order-prev', 'ticker-on', 'ticker-off', 'logo-on', 'logo-off',
+  'preacher-on', 'preacher-off', 'social-on', 'social-off'];
 function remoteCommand(cmd, arg) {
   if (cmd === 'clear') { state.live = null; broadcast(); return; }
   if (cmd === 'ticker-on' || cmd === 'ticker-off') { state.ticker.on = cmd === 'ticker-on'; broadcast(); return; }
   if (cmd === 'logo-on' || cmd === 'logo-off') { state.logo.on = cmd === 'logo-on'; writeJSON('logo.json', state.logo); broadcast(); return; }
+  if (cmd === 'preacher-on' || cmd === 'preacher-off') { stopPreacherTimer(); state.preacher.on = cmd === 'preacher-on'; broadcast(); return; }
+  if (cmd === 'social-on' || cmd === 'social-off') { state.social.on = cmd === 'social-on'; writeJSON('social.json', state.social); broadcast(); return; }
   const msg = `event: remote\ndata: ${JSON.stringify({ cmd, arg })}\n\n`;
   for (const res of clients) res.write(msg);
 }
@@ -195,7 +250,10 @@ function remoteCommand(cmd, arg) {
 function backupData() {
   const { showFor, showUnit, hideFor, hideUnit } = state.auto;
   const { on, ...ticker } = state.ticker;
-  return { app: 'church-overlay', version: 1, saved: new Date().toISOString(), store, theme: state.theme, ticker, logo: state.logo, auto: { showFor, showUnit, hideFor, hideUnit } };
+  const { name, title, orig, size, timer: { showFor: prShow, showUnit: prShowUnit, hideFor: prHide, hideUnit: prHideUnit } } = state.preacher;
+  const preacher = { name, title, orig, size, timer: { showFor: prShow, showUnit: prShowUnit, hideFor: prHide, hideUnit: prHideUnit } };
+  return { app: 'church-overlay', version: 1, saved: new Date().toISOString(), store, theme: state.theme, ticker, logo: state.logo,
+    preacher, social: state.social, auto: { showFor, showUnit, hideFor, hideUnit } };
 }
 const isBackup = b => b?.app === 'church-overlay' && !!b.store && typeof b.store === 'object' && !Array.isArray(b.store);
 function saveBackup(label = 'backup') {
@@ -226,6 +284,14 @@ function restoreData(b) {
   if (b.ticker) { Object.assign(state.ticker, b.ticker, { on: false }); saveTicker(); }
   if (b.logo) { state.logo = { ...state.logo, ...b.logo }; writeJSON('logo.json', state.logo); }
   if (b.auto) { Object.assign(state.auto, b.auto); saveAuto(); }
+  if (b.preacher) {
+    const { timer, ...rest } = b.preacher;
+    Object.assign(state.preacher, rest, { on: false });
+    stopPreacherTimer();
+    if (timer) for (const k of ['showFor', 'showUnit', 'hideFor', 'hideUnit']) if (timer[k] !== undefined) state.preacher.timer[k] = timer[k];
+    savePreacher();
+  }
+  if (b.social) { state.social = { ...state.social, ...b.social }; writeJSON('social.json', state.social); }
   broadcast();
 }
 
@@ -300,11 +366,60 @@ const server = http.createServer(async (req, res) => {
 
     if (p === '/api/ticker' && req.method === 'POST') {
       const body = await readBody(req);
-      for (const k of ['on', 'text', 'label', 'speed']) if (body[k] !== undefined) state.ticker[k] = body[k];
+      for (const k of ['on', 'text', 'label', 'speed', 'labelBg', 'labelShape']) if (body[k] !== undefined) state.ticker[k] = body[k];
+      if (body.hideForNames !== undefined) state.ticker.hideForNames = !!body.hideForNames;
+      // The bar's own colours ('' = follow the Style tab: box colour, accent line, text colour).
+      for (const k of ['barBg', 'lineColor', 'textColor']) {
+        if (body[k] !== undefined) state.ticker[k] = /^#[0-9a-f]{6}$/i.test(body[k]) ? body[k] : '';
+      }
+      if (!/^(#[0-9a-f]{6})?$/i.test(state.ticker.labelBg)) state.ticker.labelBg = '';
+      if (!['square', 'rounded', 'pill', 'slant'].includes(state.ticker.labelShape)) state.ticker.labelShape = 'square';
       state.ticker.speed = Math.min(400, Math.max(20, Number(state.ticker.speed) || 120));
       saveTicker();
       broadcast();
       return send(res, 200, state.ticker);
+    }
+
+    if (p === '/api/preacher' && req.method === 'POST') {
+      const body = await readBody(req);
+      const pr = state.preacher, t = pr.timer;
+      for (const k of ['name', 'title']) if (body[k] !== undefined) pr[k] = String(body[k]);
+      if (body.orig !== undefined) pr.orig = body.orig;
+      if (body.size !== undefined) pr.size = Math.min(200, Math.max(50, Number(body.size) || 100));
+      if (body.offset !== undefined) pr.offset = screenOffset(body.offset);
+      // Show or Hide by hand stops the timer.
+      if (body.on !== undefined) { stopPreacherTimer(); pr.on = !!body.on; }
+      if (body.timer) {
+        for (const k of ['showFor', 'showUnit', 'hideFor', 'hideUnit']) if (body.timer[k] !== undefined) t[k] = body.timer[k];
+        t.showFor = Math.max(1, Number(t.showFor) || 1);
+        t.hideFor = Math.max(1, Number(t.hideFor) || 1);
+        if (!UNIT_MS[t.showUnit]) t.showUnit = 'sec';
+        if (!UNIT_MS[t.hideUnit]) t.hideUnit = 'min';
+        if (body.timer.on === true) Object.assign(t, { on: true, nextAt: Date.now(), hideAt: null });
+        if (body.timer.on === false) { stopPreacherTimer(); pr.on = false; }
+        preacherTick();
+      }
+      savePreacher();
+      broadcast();
+      return send(res, 200, state.preacher);
+    }
+
+    if (p === '/api/social' && req.method === 'POST') {
+      const body = await readBody(req);
+      const s = state.social;
+      if (body.on !== undefined) s.on = !!body.on;
+      // Each handle can have its own colour ('' = that platform's own colour).
+      if (Array.isArray(body.items)) s.items = body.items.slice(0, 12).map(i => ({ icon: String(i.icon || 'web'), handle: String(i.handle || ''),
+        color: /^#[0-9a-f]{6}$/i.test(i.color || '') ? i.color : '' }));
+      if (body.size !== undefined) s.size = Math.min(250, Math.max(50, Number(body.size) || 100));
+      if (body.offset !== undefined) s.offset = screenOffset(body.offset);
+      if (body.bg !== undefined) s.bg = /^#[0-9a-f]{6}$/i.test(body.bg) ? body.bg : '';
+      if (['square', 'rounded', 'pill', 'slant'].includes(body.shape)) s.shape = body.shape;
+      if (body.seconds !== undefined) s.seconds = Math.min(60, Math.max(2, Number(body.seconds) || 6));
+      if (SOCIAL_CORNERS.includes(body.corner)) s.corner = body.corner;
+      writeJSON('social.json', s);
+      broadcast();
+      return send(res, 200, s);
     }
 
     if (p === '/api/logo' && req.method === 'POST') {
@@ -363,6 +478,15 @@ const server = http.createServer(async (req, res) => {
       // Opens the folder on the computer running the program, to copy a backup to a USB drive or email.
       spawn('explorer', [BACKUPS], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
       return send(res, 200, { folder: BACKUPS });
+    }
+
+    // Split screen: keep the camera's shape as arranged in OBS now, or go back to the automatic half.
+    if (p === '/api/obs/shape' && req.method === 'POST') {
+      const { action } = await readBody(req);
+      try {
+        if (action === 'forget') { await obs.forget(); return send(res, 200, { ok: true }); }
+        return send(res, 200, { ok: true, scene: await obs.remember() });
+      } catch (e) { return send(res, 400, { error: e.message }); }
     }
 
     if (p === '/api/theme' && req.method === 'POST') {
@@ -458,5 +582,6 @@ server.listen(PORT, () => {
   console.log('  Church Overlay is running');
   console.log(`  Control panel : http://localhost:${PORT}/control.html`);
   console.log(`  OBS overlay   : http://localhost:${PORT}/overlay.html   (Browser Source, 1920x1080)`);
+  console.log(`  Two scenes    : overlay.html?scene=main  and  overlay.html?scene=scripture`);
   console.log('');
 });

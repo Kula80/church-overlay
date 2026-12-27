@@ -25,6 +25,7 @@
         <button data-tab="songs">Songs</button>
         <button data-tab="names">Names</button>
         <button data-tab="messages">Messages</button>
+        <button data-tab="main">Main screen</button>
         <button data-tab="countdown">Countdown</button>
         <button data-tab="style">Style</button>
       </nav>
@@ -383,10 +384,135 @@ Bank: Name of bank · Account 0000000000"></textarea>
           </div>
         </div>
 
+      </div>
+
+      <!-- MAIN SCREEN -->
+      <div class="tab hidden" id="tab-main">
+        <p class="hint">What stays up on the main (camera) scene while verses, songs and points show on the scripture
+          scene. To use two scenes, add both links under <b>OBS setup links</b> to OBS, one in each scene.</p>
+
+        <div class="section-label">🎤 Preacher and sermon title</div>
+        <div class="toolbar">
+          <div class="options">
+            <label class="inline">Name
+              <select id="prNameCase">
+                <option value="">As typed</option>
+                <option value="upper">CAPS</option>
+                <option value="title">Capitalize Each Word</option>
+                <option value="lower">lowercase</option>
+              </select>
+            </label>
+            <label class="inline">Title
+              <select id="prTitleCase">
+                <option value="">As typed</option>
+                <option value="upper">CAPS</option>
+                <option value="title">Capitalize Each Word</option>
+                <option value="lower">lowercase</option>
+              </select>
+            </label>
+            <label class="inline">Size <input type="range" id="prSize" min="50" max="200" step="5"></label>
+          </div>
+        </div>
+        <form class="row" id="prForm">
+          <input id="prNameIn" class="grow" placeholder="Preacher (e.g. Pastor John Mensah)" required>
+          <input id="prTitleIn" class="grow" placeholder="Sermon title (e.g. Walking by Faith)">
+          <button class="btn" type="submit">+ Save to list</button>
+          <button class="btn primary" type="button" id="prShow">Show</button>
+          <button class="btn" type="button" id="prHide">Hide</button>
+          <button class="btn" type="button" id="prTimer" title="Show and hide on a timer">⏱ Timer</button>
+        </form>
+        <div class="auto-box pr-timer">
+        <div class="options">
+          <label class="inline">⏱ Timer: show for
+            <input type="number" id="prShowFor" min="1" class="num-input">
+            <select id="prShowUnit"><option value="sec">seconds</option><option value="min">minutes</option></select>
+          </label>
+          <label class="inline">then hide for
+            <input type="number" id="prHideFor" min="1" class="num-input">
+            <select id="prHideUnit"><option value="min">minutes</option><option value="hour">hours</option></select>
+          </label>
+        </div>
+        <div class="hint" id="prStatus"></div>
+        </div>
+        <div class="section-label">Saved preachers</div>
+        <div class="list" id="prList"></div>
+
+        <div class="section-label">📱 Social media corner</div>
+        <div class="stack">
+          <div id="soList" class="stack"></div>
+          <div class="row">
+            <button class="btn small" type="button" id="soAdd">+ Add another</button>
+            <label class="inline">Change every
+              <select id="soSeconds">
+                <option value="4">4 seconds</option>
+                <option value="6">6 seconds</option>
+                <option value="10">10 seconds</option>
+                <option value="15">15 seconds</option>
+              </select>
+            </label>
+            <label class="inline">Size <input type="range" id="soSize" min="50" max="250" step="10"></label>
+          </div>
+          <div class="row">
+            <button class="btn small" type="button" id="soBrand" title="Put every handle back to its platform's own colour (Facebook blue, YouTube red...)">Reset colours</button>
+            <label class="inline">Shape in the scroller bar
+              <select id="soShape">
+                <option value="pill">Round ends</option>
+                <option value="rounded">Rounded corners</option>
+                <option value="square">Square</option>
+                <option value="slant">Slanted edge</option>
+              </select>
+            </label>
+            <label class="inline">Corner
+              <select id="soCorner">
+                <option value="ticker">In the scroller bar (bottom right)</option>
+                <option value="bottom-right">Bottom right</option>
+                <option value="bottom-left">Bottom left</option>
+                <option value="top-right">Top right</option>
+                <option value="top-left">Top left</option>
+              </select>
+            </label>
+          </div>
+          <div class="row">
+            <button class="btn primary" type="button" id="soShow">Show</button>
+            <button class="btn" type="button" id="soHide">Hide</button>
+            <span class="hint">Shows one at a time, over and over. In the scroller bar it is a block of its own at the
+              right end in the shape you pick. With the scroller off it goes back to the normal round look in the bottom right
+              corner. The colour box next to each handle changes only that one.</span>
+          </div>
+          <template id="soRow">
+            <div class="row so-row">
+              <select class="so-icon-in">
+                <option value="facebook">Facebook</option>
+                <option value="youtube">YouTube</option>
+                <option value="instagram">Instagram</option>
+                <option value="tiktok">TikTok</option>
+                <option value="x">X (Twitter)</option>
+                <option value="whatsapp">WhatsApp</option>
+                <option value="web">Website</option>
+                <option value="phone">Phone</option>
+                <option value="email">Email</option>
+              </select>
+              <input type="color" class="so-color-in" title="Colour for this one. It starts as the platform's own colour.">
+              <input class="grow so-handle-in" placeholder="e.g. @GraceChapelTV or 024 000 0000">
+              <button class="btn small so-del" type="button" title="Remove">✕</button>
+            </div>
+          </template>
+        </div>
+
         <div class="section-label">📰 Scrolling ticker</div>
         <div class="stack">
           <div class="row">
             <input id="tkLabelIn" class="grow" placeholder="Label (optional, e.g. NEWS)">
+            <label class="inline">Label colour <input type="color" id="tkLabelBg"></label>
+            <button class="btn small" type="button" id="tkLabelAccent" title="Use the accent colour from the Style tab">Accent</button>
+            <label class="inline">Shape
+              <select id="tkLabelShape">
+                <option value="square">Square</option>
+                <option value="rounded">Rounded corners</option>
+                <option value="pill">Round ends</option>
+                <option value="slant">Slanted edge</option>
+              </select>
+            </label>
             <label class="inline">Speed
               <select id="tkSpeed">
                 <option value="70">Slow</option>
@@ -394,6 +520,12 @@ Bank: Name of bank · Account 0000000000"></textarea>
                 <option value="200">Fast</option>
               </select>
             </label>
+          </div>
+          <div class="row">
+            <label class="inline">Bar colour <input type="color" id="tkBarBg"></label>
+            <label class="inline">Line on top <input type="color" id="tkLineColor"></label>
+            <label class="inline">Words <input type="color" id="tkTextColor"></label>
+            <button class="btn small" type="button" id="tkColoursStyle" title="Use the colours from the Style tab again">Match Style tab</button>
           </div>
           <div class="rich-bar" id="tkBar" role="toolbar" aria-label="Text styling">
             <button class="btn small" type="button" data-cmd="bold" title="Bold (Ctrl+B)"><b>B</b></button>
@@ -420,7 +552,9 @@ Prayer line: 024 000 0000"></textarea>
           <div class="row">
             <button class="btn primary" type="button" id="tkStart">▶ Start ticker</button>
             <button class="btn" type="button" id="tkStop">■ Stop ticker</button>
-            <span class="hint">Runs along the bottom while other things show. Edits update it live.</span>
+            <label class="check-inline"><input type="checkbox" id="tkHideForNames"> Hide while a name or the preacher shows</label>
+            <span class="hint">It steps away while a name is up, so the bottom isn't crowded, and comes back where it
+              left off when the name goes. Edits update it live.</span>
           </div>
         </div>
       </div>
@@ -496,7 +630,8 @@ Prayer line: 024 000 0000"></textarea>
 
         <div class="section-label">🎥 Split screen</div>
         <p class="hint">Camera on one half, text on the other. Choose <b>Split screen</b> under the preview; the camera
-          moves into its half while something is on screen and goes back to full size when you hide it.</p>
+          moves into its half by itself when you show a scripture (or anything else), and goes back to full screen
+          by itself when you hide it. It follows you when you change scenes in OBS too.</p>
         <form id="splitForm" class="style-grid" autocomplete="off">
           <label>Camera side
             <select name="splitSide">
@@ -510,12 +645,42 @@ Prayer line: 024 000 0000"></textarea>
               <option value="fit">Shrink to fit (whole picture)</option>
             </select>
           </label>
+          <label>When it's hidden
+            <select name="splitBack">
+              <option value="fill">Camera fills the whole screen (1920 × 1080)</option>
+              <option value="before">Camera goes back where it was</option>
+            </select>
+          </label>
         </form>
+        <div class="row">
+          <button class="btn small" type="button" id="shapeKeep" title="Show something in split screen, drag and crop the camera in OBS the way you like, then press this">📐 Use my shape from OBS</button>
+          <button class="btn small" type="button" id="shapeForget">Back to automatic half</button>
+        </div>
+        <div class="hint" id="shapeStatus"></div>
 
         <div class="section-label">⛪ Corner logo</div>
         <div class="row">
           <label class="inline">Picture <input type="file" id="logoFile" accept="image/*"></label>
           <input id="logoText" class="grow" placeholder="…or text, e.g. Grace Chapel International">
+        </div>
+        <div class="row hidden" id="logoCutRow">
+          <div class="seg">
+            <button class="btn small" type="button" id="logoAsIs" title="Your picture exactly as you designed it">As uploaded</button>
+            <button class="btn small" type="button" id="logoCut" title="Take out a plain background (white, black or one colour) and trim the empty edges">✂ Cut out background</button>
+          </div>
+          <label class="check-inline" title="Untick if your logo has small parts in the background colour that should stay, e.g. white letters inside a badge"><input type="checkbox" id="logoHoles" checked> Also clear inside letters (A, O, R…)</label>
+        </div>
+        <div class="row">
+          <label class="inline">Look
+            <select id="logoStyle">
+              <option value="plain">Plain (soft shadow)</option>
+              <option value="glow">White outline glow</option>
+              <option value="badge">White circle badge</option>
+              <option value="card">White rounded card</option>
+              <option value="dark">Card in your box colour</option>
+            </select>
+          </label>
+          <div class="logo-thumb" id="logoThumb" title="Your logo as it will be used"></div>
         </div>
         <div class="row">
           <label class="inline">Corner
@@ -581,8 +746,20 @@ Prayer line: 024 000 0000"></textarea>
       <div class="preview-wrap">
         <iframe id="preview" src="overlay.html?preview" title="Preview"></iframe>
       </div>
+      <div class="seg" id="sceneSeg">
+        <span class="seg-label">Preview:</span>
+        <button class="btn small on" type="button" data-scene="all">Everything</button>
+        <button class="btn small" type="button" data-scene="main">Main scene</button>
+        <button class="btn small" type="button" data-scene="scripture">Scripture scene</button>
+      </div>
       <p class="hint">Preview of what OBS shows.
         <button class="btn small" id="orderAdd" type="button" title="Add what's on screen to the order of service">+ Add to order</button></p>
+      <div class="row move-row">
+        <button class="btn small" id="moveToggle" type="button" title="Drag the preacher's name and the social media to where you want them">✥ Move name &amp; social media</button>
+        <button class="btn small" id="moveReset" type="button" title="Put both back where they normally sit">Reset positions</button>
+      </div>
+      <p class="hint hidden" id="moveHint">Drag the name and the social media in the preview above. OBS moves them too.
+        Press <b>✓ Done moving</b> when they're where you want.</p>
       <p class="fit-warn hidden" id="fitWarn" role="alert"></p>
       <p class="fit-warn hidden" id="screenWarn" role="alert"></p>
       <p class="fit-warn hidden" id="splitWarn" role="alert"></p>
@@ -598,6 +775,13 @@ Prayer line: 024 000 0000"></textarea>
           <button class="btn small" type="button" data-align="left">Left</button>
           <button class="btn small" type="button" data-align="center">Center</button>
           <button class="btn small" type="button" data-align="right">Right</button>
+        </div>
+        <div class="seg" id="sizeSeg" title="How big the scripture (and other text) shows. Same as Style → Text size.">
+          <span class="seg-label">Text size:</span>
+          <button class="btn small" type="button" data-step="-1" title="Smaller">A−</button>
+          <input type="range" id="sizeRange" min="0.6" max="1.6" step="0.05" aria-label="Text size">
+          <button class="btn small" type="button" data-step="1" title="Bigger">A+</button>
+          <span class="size-val" id="sizeVal">100%</span>
         </div>
       </div>
       <div class="auto-box">
@@ -627,6 +811,10 @@ Prayer line: 024 000 0000"></textarea>
         <summary><strong>OBS setup links</strong></summary>
         <p><b>Browser source</b> (what viewers see, 1920 × 1080). Click to copy:</p>
         <code class="copy" id="urlOverlay"></code>
+        <p><b>Or two scenes</b>, one Browser source in each. <b>Main</b> (preacher, ticker, social media, logo):</p>
+        <code class="copy" id="urlMain"></code>
+        <p><b>Scripture</b> (verses, songs, points and the rest):</p>
+        <code class="copy" id="urlScripture"></code>
         <p><b>Docks → Custom Browser Docks</b> (this control panel). Click to copy:</p>
         <code class="copy" id="urlControl"></code>
       </details>

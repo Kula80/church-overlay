@@ -106,7 +106,6 @@ html, body {
   position: relative;
   padding-left: 1.4em;
   margin-top: 0.2em;
-  opacity: 0.85;
 }
 .lt-subs li::before {
   content: '';
@@ -225,7 +224,6 @@ html, body {
   margin-top: 0.5em;
   padding-top: 0.45em;
   border-top: 2px solid var(--accent);
-  opacity: 0.92;
 }
 .second-ref {
   color: var(--accent);
@@ -281,8 +279,9 @@ html, body {
   height: 64px;
   display: flex;
   align-items: stretch;
-  background: var(--bg);
-  border-top: 4px solid var(--accent);
+  background: var(--tk-bg, var(--bg));
+  border-top: 4px solid var(--tk-line, var(--accent));
+  color: var(--tk-fg, var(--text));
   font-size: calc(30px * var(--scale));
   font-weight: 600;
   z-index: 5;
@@ -290,6 +289,9 @@ html, body {
   transition: transform 0.4s ease;
 }
 .ticker.show { transform: none; }
+/* Stepped away while a name shows: it waits where it was and carries on when it comes back. */
+.ticker.away .tk-text { animation-play-state: paused; }
+#stage.ticker-away .social.corner-ticker { opacity: 0; }
 .tk-label {
   flex: none;
   display: flex;
@@ -303,10 +305,14 @@ html, body {
   font-size: 0.85em;
 }
 .ticker.no-label .tk-label { display: none; }
+.tk-label { background: var(--tk-label-bg, var(--accent)); color: var(--tk-label-fg, #111); }
+.ticker.shape-rounded .tk-label { margin: 7px 0 7px 12px; border-radius: 10px; }
+.ticker.shape-pill .tk-label { margin: 7px 0 7px 12px; border-radius: 25px; padding: 0 1.1em; }
+.ticker.shape-slant .tk-label { padding-right: 1.6em; clip-path: polygon(0 0, 100% 0, calc(100% - 22px) 100%, 0 100%); }
 .tk-track { flex: 1; overflow: hidden; display: flex; align-items: center; }
 .tk-text { display: flex; white-space: nowrap; animation: tk-scroll linear infinite; }
 .tk-text > span { padding-left: 0.8em; }
-.tk-sep { color: var(--accent); margin: 0 0.8em; }
+.tk-sep { color: var(--tk-line, var(--accent)); margin: 0 0.8em; }
 @keyframes tk-scroll { from { transform: translateX(0); } to { transform: translateX(calc(-1 * var(--tk-w, 50%))); } }
 /* Keep the lower third clear of the ticker. */
 #stage.has-ticker .lt:not(.full) { bottom: calc(var(--bottom) + 64px); }
@@ -322,6 +328,20 @@ html, body {
   pointer-events: none;
 }
 .logo img { width: 100%; display: block; }
+/* Logo looks, so any logo sits nicely on the video. */
+.logo.look-plain img, .logo.look-plain span { filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.55)); }
+.logo.look-glow img { filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1.5px #fff) drop-shadow(0 3px 8px rgba(0, 0, 0, 0.5)); }
+.logo.look-badge, .logo.look-card, .logo.look-dark {
+  box-sizing: border-box;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  display: flex; align-items: center; justify-content: center;
+}
+/* A circle exactly as wide as the Size setting, with the logo fitted inside it. */
+.logo.look-badge { background: #fff; border-radius: 50%; width: var(--logo-size, 192px); height: var(--logo-size, 192px); padding: calc(var(--logo-size, 192px) * 0.15); }
+.logo.look-badge img { width: auto; height: auto; max-width: 100%; max-height: 100%; min-width: 0; min-height: 0; }
+.logo.look-card { background: #fff; border-radius: 16px; padding: 10px 14px; }
+.logo.look-dark { background: var(--bg); border-radius: 16px; padding: 10px 14px; border-bottom: 4px solid var(--accent); }
+.logo.look-badge span, .logo.look-card span { color: #111; text-shadow: none; text-align: center; }
 .logo span {
   display: block;
   font-weight: 800;
@@ -335,6 +355,96 @@ html, body {
 .logo.corner-bottom-left { bottom: 40px; left: 50px; }
 .logo.corner-bottom-right { bottom: 40px; right: 50px; text-align: right; }
 #stage.has-ticker .logo.corner-bottom-left, #stage.has-ticker .logo.corner-bottom-right { bottom: 104px; }
+
+/* The logo only shows on a page that has it (everything, main, or the logo on its own). */
+#stage.no-logo .logo { display: none; }
+
+/* Preacher's name and sermon title: the same look and place as a name from the Names tab. */
+.preacher { z-index: 4; }
+/* The name and the social media each sit in a layer the size of the screen, which is shifted to where they
+   were dragged in the control panel's preview. */
+.mover { position: absolute; inset: 0; pointer-events: none; }
+#prMove { z-index: 4; }
+#soMove { z-index: 6; }
+/* While moving them in the preview: always shown, with a dashed edge, and they can be grabbed. */
+#stage.moving .lt:not(.preacher) { pointer-events: none; }
+#stage.moving .preacher, #stage.moving .social { pointer-events: auto; cursor: move; opacity: 1 !important;
+  outline: 4px dashed #ffd54a; outline-offset: 8px; }
+#stage.moving .preacher { transform: none !important; }
+.lt-title:empty, .lt-text:empty { display: none; }
+/* With everything on one page, a verse or song takes the preacher's place for a moment. */
+#stage.scene-all.item-on .preacher { opacity: 0; transform: translateY(40px); }
+
+/* Social media handles, one at a time in a corner. */
+.social {
+  position: absolute;
+  z-index: 6;
+  height: 64px;
+  opacity: 0;
+  transition: opacity 0.4s ease;
+  pointer-events: none;
+}
+.social.show { opacity: 1; }
+.social { transform: scale(var(--so-size, 1)); }
+.social.corner-top-left { transform-origin: top left; }
+.social.corner-top-right { transform-origin: top right; }
+.social.corner-bottom-left { transform-origin: bottom left; }
+.social.corner-bottom-right, .social.corner-ticker { transform-origin: bottom right; }
+.social.corner-top-left { top: 40px; left: 50px; }
+.social.corner-top-right { top: 40px; right: 50px; }
+.social.corner-bottom-left { bottom: 40px; left: 50px; }
+.social.corner-bottom-right, .social.corner-ticker { bottom: 40px; right: 50px; }
+/* In the scroller bar: sits at its right end, and the scroller's words come out from behind it. */
+/* In the scroller bar: its own block at the right end, in the accent colour like the label at the left end.
+   The scroller's words stop at its edge. */
+#stage.has-ticker .social.corner-ticker { bottom: 0; right: 0; height: 64px; transform: none; overflow: hidden; z-index: 6; }
+#stage.has-ticker .social.corner-ticker .so-item { top: 7px; right: 12px; height: 50px; border-radius: 25px; box-shadow: none; padding: 0 22px 0 6px; }
+#stage.has-ticker .social.corner-ticker .so-icon { width: 38px; height: 38px; }
+.so-icon { box-shadow: 0 0 0 2px #fff; }
+/* Shapes, the same choices as the scroller's label. */
+/* The shapes are for the scroller bar. Anywhere else, or with the scroller stopped, the handles go back to
+   their normal round look. */
+#stage.has-ticker .social.corner-ticker.shape-square .so-item { border-radius: 0; }
+#stage.has-ticker .social.corner-ticker.shape-rounded .so-item { border-radius: 10px; }
+#stage.has-ticker .social.corner-ticker.shape-slant .so-item { border-radius: 0; clip-path: polygon(22px 0, 100% 0, 100% 100%, 0 100%); }
+/* Square and slanted fill the scroller bar's full height at its end, like the label at the other end. */
+#stage.has-ticker .social.corner-ticker.shape-square .so-item,
+#stage.has-ticker .social.corner-ticker.shape-slant .so-item { border-radius: 0; top: 0; right: 0; height: 64px; }
+/* The slanted cut takes 22px on the left: keep the icon clear of it (the scroller bar's own padding is smaller). */
+#stage.has-ticker .social.corner-ticker.shape-slant .so-item { padding-left: 38px; }
+/* Never narrower than what it holds, so nothing is ever cut off. */
+.so-item { min-width: max-content; }
+.so-handle { font-weight: 800; }
+#stage.has-ticker.so-docked .tk-track { margin-right: var(--so-dock, 0px); }
+#stage.has-ticker .social.corner-bottom-left, #stage.has-ticker .social.corner-bottom-right { bottom: 104px; }
+.so-item {
+  position: absolute;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 64px;
+  padding: 0 26px 0 12px;
+  border-radius: 32px;
+  color: #fff;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  white-space: nowrap;
+  box-sizing: border-box;
+  justify-content: center;
+  opacity: 0;
+  transform: translateY(16px);
+  transition: opacity 0.5s ease, transform 0.5s ease;
+}
+.social.corner-top-left .so-item, .social.corner-bottom-left .so-item { left: 0; }
+.social.corner-top-right .so-item, .social.corner-bottom-right .so-item, .social.corner-ticker .so-item { right: 0; }
+.so-item.current { opacity: 1; transform: none; }
+.so-icon { width: 48px; height: 48px; border-radius: 50%; display: flex; flex: none; }
+.so-icon svg { width: 100%; height: 100%; }
+.so-handle { font-size: calc(28px * var(--scale)); font-weight: 700; }
+/* With everything on one page, keep the bottom corners clear while a verse or song shows. */
+#stage.scene-all.item-on .social.corner-bottom-left, #stage.scene-all.item-on .social.corner-bottom-right,
+#stage.scene-all.item-on:not(.has-ticker) .social.corner-ticker { opacity: 0; }
 
 /* Today's scriptures: short references sit close together in a box that fits them. */
 .lt.snug:not(.full) { width: fit-content; max-width: max(var(--width), 82%); }

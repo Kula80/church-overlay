@@ -72,6 +72,38 @@ let lastState = null;
 const postToPreview = () => lastState && $('#preview').contentWindow?.postMessage(lastState, location.origin);
 $('#preview').addEventListener('load', postToPreview);
 
+// ---------- Moving the name and social media: dragged in the preview ----------
+let moving = false;
+const moveHintText = $('#moveHint').innerHTML;
+const tellPreviewMove = () => $('#preview').contentWindow?.postMessage({ moveMode: moving }, location.origin);
+$('#preview').addEventListener('load', tellPreviewMove);
+function setMoving(on) {
+  moving = on;
+  $('#moveToggle').classList.toggle('on', on);
+  $('#moveToggle').textContent = on ? '✓ Done moving' : '✥ Move name & social media';
+  $('#moveHint').innerHTML = moveHintText;
+  $('#moveHint').classList.toggle('hidden', !on);
+  // The scripture scene has neither of them: show the main scene to move them in.
+  if (on && $('#sceneSeg [data-scene="scripture"]').classList.contains('on')) $('#sceneSeg [data-scene="main"]').click();
+  tellPreviewMove();
+}
+$('#moveToggle').addEventListener('click', () => setMoving(!moving));
+$('#moveReset').addEventListener('click', () => {
+  api.send('POST', '/api/preacher', { offset: { x: 0, y: 0 } });
+  api.send('POST', '/api/social', { offset: { x: 0, y: 0 } });
+});
+window.addEventListener('message', async e => {
+  if (e.origin !== location.origin || !e.data?.moved) return;
+  const { part, x, y } = e.data.moved;
+  const saved = await api.send('POST', part === 'social' ? '/api/social' : '/api/preacher', { offset: { x, y } }).catch(() => null);
+  // An older copy of the program still running doesn't know about positions, and would put them back.
+  if (!saved?.offset) {
+    $('#moveHint').classList.remove('hidden');
+    $('#moveHint').innerHTML = "⚠ <b>Not saved.</b> The Church Overlay program running now is the old one. Close its black window, "
+      + 'start it again with <b>start.bat</b>, refresh this page, then move them again.';
+  }
+});
+
 // The preview measures what's on screen and says if it doesn't fit.
 function showFit(fit) {
   const el = $('#fitWarn');
@@ -119,6 +151,8 @@ function onState(s) {
   if (s.auto) renderAuto(s.auto);
   if (s.ticker) renderTicker(s.ticker);
   if (s.logo) renderLogo(s.logo);
+  if (s.preacher) renderPreacher(s.preacher);
+  if (s.social) renderSocial(s.social);
   renderObs(s.obs);
 }
 
@@ -1536,7 +1570,24 @@ function markLayout() {
   const layout = theme.layout || 'lower';
   $$('#layoutSeg [data-layout]').forEach(b => b.classList.toggle('on', b.dataset.layout === layout));
   $$('#alignSeg [data-align]').forEach(b => b.classList.toggle('on', b.dataset.align === (theme.position || 'left')));
+  const size = Number(theme.fontScale) || 1;
+  if (document.activeElement !== $('#sizeRange')) $('#sizeRange').value = size;
+  $('#sizeVal').textContent = `${Math.round(size * 100)}%`;
 }
+// Text size, right under the preview, so the scripture can be made bigger or smaller while it is showing.
+const setSize = value => {
+  const fontScale = Math.round(Math.min(1.6, Math.max(0.6, value)) * 100) / 100;
+  theme = { ...theme, fontScale };
+  markLayout();
+  fillStyleForm();
+  pushSize(fontScale);
+};
+const pushSize = debounce(fontScale => api.send('POST', '/api/theme', { theme: { fontScale } }), 80);
+$('#sizeRange').addEventListener('input', e => setSize(Number(e.target.value)));
+$('#sizeSeg').addEventListener('click', e => {
+  const step = Number(e.target.dataset.step);
+  if (step) setSize((Number(theme.fontScale) || 1) + step * 0.05);
+});
 $('#layoutSeg').addEventListener('click', e => {
   const layout = e.target.dataset.layout;
   if (!layout) return;
@@ -1557,12 +1608,27 @@ $('#styleReset').addEventListener('click', () => api.send('POST', '/api/theme', 
 // ---------- Split screen ----------
 // The app finds OBS and the camera by itself, so the panel only speaks up when something is wrong.
 let obsInfo = null;
+let shapeMsg = ''; // a message about the split shape, shown for a few seconds
 function renderObs(o) {
   if (o) obsInfo = o;
   const problem = theme?.layout === 'split' && obsInfo?.error;
   $('#splitWarn').classList.toggle('hidden', !problem);
   $('#splitWarn').textContent = problem ? `⚠ Split screen: ${obsInfo.error}` : '';
+  const own = obsInfo?.shapes || [];
+  $('#shapeForget').disabled = !own.length;
+  if (!shapeMsg) $('#shapeStatus').textContent = own.length
+    ? `Using your own shape for: ${own.join(', ')}.`
+    : 'Automatic: the camera takes exactly half the screen. To use your own shape, show something in split screen, arrange the camera in OBS, then press "Use my shape from OBS".';
 }
+const shapeSay = text => { shapeMsg = text; $('#shapeStatus').textContent = text; setTimeout(() => { shapeMsg = ''; renderObs(); }, 6000); };
+$('#shapeKeep').addEventListener('click', async () => {
+  const r = await api.send('POST', '/api/obs/shape', { action: 'keep' });
+  shapeSay(r?.error ? `⚠ ${r.error}` : `✓ Saved. Next time split screen uses this shape in "${r.scene}".`);
+});
+$('#shapeForget').addEventListener('click', async () => {
+  const r = await api.send('POST', '/api/obs/shape', { action: 'forget' });
+  shapeSay(r?.error ? `⚠ ${r.error}` : '✓ Back to the automatic half.');
+});
 $('#styleTest').addEventListener('click', () => goLive({
   type: 'bible',
   src: 'test',
@@ -1736,6 +1802,15 @@ function renderTicker(t) {
   }
   if (!tkUnsent && document.activeElement !== $('#tkLabelIn')) $('#tkLabelIn').value = t.label || '';
   $('#tkSpeed').value = String(t.speed || 120);
+  if (document.activeElement !== $('#tkLabelBg')) $('#tkLabelBg').value = t.labelBg || theme?.accent || '#d4a017';
+  $('#tkLabelAccent').classList.toggle('on', !t.labelBg);
+  $('#tkLabelShape').value = t.labelShape || 'square';
+  $('#tkHideForNames').checked = t.hideForNames !== false;
+  // Each colour box shows the bar's own colour, or the Style tab's colour it is following.
+  for (const [id, key, styleKey] of [['#tkBarBg', 'barBg', 'bg'], ['#tkLineColor', 'lineColor', 'accent'], ['#tkTextColor', 'textColor', 'text']]) {
+    if (document.activeElement !== $(id)) $(id).value = t[key] || theme?.[styleKey] || '#000000';
+  }
+  $('#tkColoursStyle').classList.toggle('on', !t.barBg && !t.lineColor && !t.textColor);
   if (!$('#tkSpeed').value) $('#tkSpeed').value = '120';
   $('#tkStart').classList.toggle('live', !!t.on);
   $('#tkStart').textContent = t.on ? '● Ticker running' : '▶ Start ticker';
@@ -1745,12 +1820,187 @@ const readTicker = () => ({ text: $('#tkTextIn').value, label: $('#tkLabelIn').v
 const pushTicker = debounce(() => { sendTicker(readTicker()).finally(() => { tkUnsent = false; }); }, 500);
 ['tkTextIn', 'tkLabelIn'].forEach(id => $(`#${id}`).addEventListener('input', () => { tkUnsent = true; pushTicker(); }));
 $('#tkSpeed').addEventListener('change', () => sendTicker(readTicker()));
+const pushTkLabelBg = debounce(() => sendTicker({ labelBg: $('#tkLabelBg').value }), 80);
+$('#tkLabelBg').addEventListener('input', pushTkLabelBg);
+$('#tkLabelAccent').addEventListener('click', () => sendTicker({ labelBg: '' }));
+$('#tkLabelShape').addEventListener('change', e => sendTicker({ labelShape: e.target.value }));
+$('#tkHideForNames').addEventListener('change', e => sendTicker({ hideForNames: e.target.checked }));
+for (const [id, key] of [['#tkBarBg', 'barBg'], ['#tkLineColor', 'lineColor'], ['#tkTextColor', 'textColor']]) {
+  const push = debounce(() => sendTicker({ [key]: $(id).value }), 80);
+  $(id).addEventListener('input', push);
+}
+$('#tkColoursStyle').addEventListener('click', () => sendTicker({ barBg: '', lineColor: '', textColor: '' }));
 $('#tkStart').addEventListener('click', () => {
   const t = readTicker();
   if (!richPlain(t.text).trim()) { $('#tkBox').focus(); return; }
   sendTicker({ ...t, on: true });
 });
 $('#tkStop').addEventListener('click', () => sendTicker({ on: false }));
+
+// ---------- Preacher and sermon title (works like the Names tab, on the main scene) ----------
+let prState = null;
+let preachers = [];
+const prCase = { name: $('#prNameCase'), title: $('#prTitleCase') };
+for (const [field, sel] of Object.entries(prCase)) {
+  sel.value = lsGet(`pr${field}Case`, '');
+  sel.addEventListener('change', () => {
+    lsSet(`pr${field}Case`, sel.value);
+    // Show what's up again with the new letter case.
+    if (prState?.orig) api.send('POST', '/api/preacher', prItem(prState.orig));
+  });
+}
+const prItem = p => ({ name: applyCase(p.name, prCase.name.value), title: applyCase(p.title || '', prCase.title.value), orig: { name: p.name, title: p.title || '' } });
+const samePreacher = (a, b) => !!a && !!b && a.name === b.name && (a.title || '') === (b.title || '');
+const readPreacher = () => ({ name: $('#prNameIn').value.trim(), title: $('#prTitleIn').value.trim() });
+const prShowing = p => !!prState?.on && samePreacher(p, prState.orig);
+const prTiming = p => !!prState?.timer?.on && samePreacher(p, prState.orig);
+const prTimerSettings = () => ({ showFor: Number($('#prShowFor').value), showUnit: $('#prShowUnit').value, hideFor: Number($('#prHideFor').value), hideUnit: $('#prHideUnit').value });
+const prShow = p => p?.name && api.send('POST', '/api/preacher', { ...prItem(p), on: true });
+const prHide = p => (prShowing(p) || prTiming(p)) && api.send('POST', '/api/preacher', { on: false });
+const prToggleTimer = p => p?.name && api.send('POST', '/api/preacher', prTiming(p)
+  ? { timer: { on: false } } : { ...prItem(p), timer: { ...prTimerSettings(), on: true } });
+
+function renderPreachers() {
+  $('#prList').innerHTML = preachers.length ? preachers.map((p, i) => `
+    <div class="item${prShowing(p) ? ' live' : ''}">
+      <div class="body"><strong>${escapeHtml(p.name)}</strong><div class="sub">${escapeHtml(p.title)}</div></div>
+      <div class="actions">
+        <button class="btn small primary" data-show="${i}">Show</button>
+        <button class="btn small" data-hide="${i}">Hide</button>
+        <button class="btn small" data-timer="${i}" title="Show and hide on a timer">⏱ Timer</button>
+        <button class="btn small" data-del="${i}">✕</button>
+      </div>
+    </div>`).join('') : '<p class="hint">Type the preacher and sermon title above, then press <b>+ Save to list</b>. They stay here with their own Show, Hide and Timer buttons.</p>';
+  $$('#prList [data-timer]').forEach(b => markTimer(b, prTiming(preachers[b.dataset.timer])));
+  markTimer($('#prTimer'), prTiming(readPreacher()));
+  $('#prShow').classList.toggle('live', prShowing(readPreacher()));
+}
+async function loadPreachers() { preachers = await store.get('preachers', []); renderPreachers(); }
+loadPreachers();
+$('#prList').addEventListener('click', e => {
+  const { show, hide, timer, del } = e.target.dataset;
+  if (show !== undefined) prShow(preachers[show]);
+  if (hide !== undefined) prHide(preachers[hide]);
+  if (timer !== undefined) prToggleTimer(preachers[timer]);
+  if (del !== undefined) { preachers.splice(Number(del), 1); store.set('preachers', preachers); renderPreachers(); }
+});
+$('#prForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const p = readPreacher();
+  if (!p.name) return;
+  preachers = [p, ...preachers.filter(x => !samePreacher(x, p))];
+  store.set('preachers', preachers);
+  $('#prForm').reset();
+  renderPreachers();
+});
+$('#prShow').addEventListener('click', () => { const p = readPreacher(); if (p.name) prShow(p); else $('#prNameIn').focus(); });
+$('#prHide').addEventListener('click', () => api.send('POST', '/api/preacher', { on: false }));
+$('#prTimer').addEventListener('click', () => { const p = readPreacher(); if (p.name) prToggleTimer(p); else $('#prNameIn').focus(); });
+['#prNameIn', '#prTitleIn'].forEach(id => $(id).addEventListener('input', renderPreachers));
+['#prShowFor', '#prShowUnit', '#prHideFor', '#prHideUnit'].forEach(id => $(id).addEventListener('change', () => api.send('POST', '/api/preacher', { timer: prTimerSettings() })));
+const pushPrSize = debounce(() => api.send('POST', '/api/preacher', { size: Number($('#prSize').value) }), 80);
+$('#prSize').addEventListener('input', pushPrSize);
+
+function renderPreacher(p) {
+  prState = p;
+  if (document.activeElement !== $('#prSize')) $('#prSize').value = p.size ?? 100;
+  const t = p.timer || {};
+  for (const [id, v] of [['#prShowFor', t.showFor], ['#prShowUnit', t.showUnit], ['#prHideFor', t.hideFor], ['#prHideUnit', t.hideUnit]]) {
+    if (v !== undefined && document.activeElement !== $(id)) $(id).value = v;
+  }
+  renderPreachers();
+  renderPrStatus();
+}
+function renderPrStatus() {
+  const p = prState;
+  if (!p) return;
+  const time = x => new Date(x).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+  const who = [p.name, p.title].filter(Boolean).join(', ');
+  const t = p.timer || {};
+  $('#prStatus').textContent = t.on && t.hideAt ? `⏱ Showing ${who} until ${time(t.hideAt)}`
+    : t.on && t.nextAt ? `⏱ ${who} is hidden. Shows again at ${time(t.nextAt)}`
+    : p.on ? `Showing ${who}. It stays up until you press Hide.`
+    : 'Press ⏱ Timer to show it for a while, hide it, and repeat (the times above).';
+}
+setInterval(renderPrStatus, 1000);
+
+// ---------- Social media corner ----------
+let soUnsent = false;
+// Each platform's own colour, used until a handle is given its own.
+const BRAND_COLOURS = { facebook: '#1877f2', youtube: '#ff0000', instagram: '#e1306c', tiktok: '#111111', x: '#111111',
+  whatsapp: '#25d366', web: '#37474f', phone: '#37474f', email: '#37474f' };
+function soAddRow(item = { icon: 'facebook', handle: '' }) {
+  const row = $('#soRow').content.firstElementChild.cloneNode(true);
+  row.querySelector('.so-icon-in').value = item.icon;
+  row.querySelector('.so-handle-in').value = item.handle;
+  row.querySelector('.so-color-in').value = item.color || BRAND_COLOURS[item.icon] || '#37474f';
+  row.dataset.custom = item.color ? '1' : '';
+  $('#soList').append(row);
+  return row;
+}
+const readSocial = () => [...$$('#soList .so-row')].map(r => ({ icon: r.querySelector('.so-icon-in').value, handle: r.querySelector('.so-handle-in').value,
+  color: r.dataset.custom ? r.querySelector('.so-color-in').value : '' }));
+function renderSocial(s) {
+  const typing = $('#soList').contains(document.activeElement);
+  if (!soUnsent && !typing && JSON.stringify(readSocial()) !== JSON.stringify(s.items || [])) {
+    $('#soList').innerHTML = '';
+    (s.items?.length ? s.items : [{ icon: 'facebook', handle: '' }]).forEach(i => soAddRow(i));
+  }
+  $('#soSeconds').value = String(s.seconds || 6);
+  if (!$('#soSeconds').value) $('#soSeconds').value = '6';
+  $('#soCorner').value = s.corner || 'ticker';
+  if (document.activeElement !== $('#soSize')) $('#soSize').value = s.size ?? 100;
+  $('#soShape').value = s.shape || 'pill';
+  $('#soShow').classList.toggle('live', !!s.on);
+  $('#soShow').textContent = s.on ? '● Showing' : 'Show';
+}
+const sendSocial = patch => api.send('POST', '/api/social', patch);
+const pushSocial = debounce(() => sendSocial({ items: readSocial() }).finally(() => { soUnsent = false; }), 400);
+$('#soList').addEventListener('input', e => {
+  const row = e.target.closest('.so-row');
+  // Picking a colour gives that handle its own; changing the platform takes the new platform's colour unless one was picked.
+  if (e.target.matches('.so-color-in')) row.dataset.custom = '1';
+  if (e.target.matches('.so-icon-in') && !row.dataset.custom) row.querySelector('.so-color-in').value = BRAND_COLOURS[e.target.value] || '#37474f';
+  soUnsent = true;
+  pushSocial();
+});
+$('#soList').addEventListener('click', e => {
+  if (!e.target.closest('.so-del')) return;
+  e.target.closest('.so-row').remove();
+  if (!$('#soList').children.length) soAddRow();
+  sendSocial({ items: readSocial() });
+});
+$('#soAdd').addEventListener('click', () => {
+  const used = readSocial().map(i => i.icon);
+  const next = ['facebook', 'youtube', 'instagram', 'tiktok', 'whatsapp', 'web'].find(i => !used.includes(i)) || 'web';
+  soAddRow({ icon: next, handle: '' }).querySelector('.so-handle-in').focus();
+});
+$('#soSeconds').addEventListener('change', e => sendSocial({ seconds: Number(e.target.value) }));
+const pushSoSize = debounce(() => sendSocial({ size: Number($('#soSize').value) }), 80);
+$('#soSize').addEventListener('input', pushSoSize);
+$('#soCorner').addEventListener('change', e => sendSocial({ corner: e.target.value }));
+$('#soBrand').addEventListener('click', () => {
+  for (const row of $$('#soList .so-row')) {
+    row.dataset.custom = '';
+    row.querySelector('.so-color-in').value = BRAND_COLOURS[row.querySelector('.so-icon-in').value] || '#37474f';
+  }
+  sendSocial({ items: readSocial(), bg: '' });
+});
+$('#soShape').addEventListener('change', e => sendSocial({ shape: e.target.value }));
+$('#soShow').addEventListener('click', () => {
+  const items = readSocial();
+  if (!items.some(i => i.handle.trim())) { $('#soList .so-handle-in')?.focus(); return; }
+  sendSocial({ items, on: true });
+});
+$('#soHide').addEventListener('click', () => sendSocial({ on: false }));
+
+// ---------- Preview: everything, or one of the two OBS scenes ----------
+$('#sceneSeg').addEventListener('click', e => {
+  const scene = e.target.dataset.scene;
+  if (!scene) return;
+  $$('#sceneSeg [data-scene]').forEach(b => b.classList.toggle('on', b === e.target));
+  $('#preview').src = `overlay.html?preview${scene === 'all' ? '' : `&scene=${scene}`}`;
+});
 
 // ---------- Uploads (logo, background) ----------
 async function uploadMedia(file) {
@@ -1775,15 +2025,166 @@ $('#bgRemove').addEventListener('click', async () => {
 });
 
 // ---------- Corner logo ----------
+let logoState = null;
+let logoBusy = false;
+const CUT_VERSION = 4; // goes up when the cut-out gets better, so older cut-outs are made again
+// Cuts a logo out of a plain background (white, black or any one colour all round the edge) and trims the empty
+// edges. The edge pixels are "un-mixed" from the background colour, so there is no white or dark rim, and small
+// specks left in the background (e.g. from JPEG files) are cleared. Returns a PNG, or a message saying why not.
+async function cutOutLogo(blob, { holes = true } = {}) {
+  const bmp = await createImageBitmap(blob);
+  const scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+  const w = Math.round(bmp.width * scale), h = Math.round(bmp.height * scale);
+  const canvas = document.createElement('canvas');
+  canvas.width = w; canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(bmp, 0, 0, w, h);
+  const img = ctx.getImageData(0, 0, w, h), px = img.data;
+  const edge = [];
+  for (let x = 0; x < w; x++) edge.push(x, (h - 1) * w + x);
+  for (let y = 0; y < h; y++) edge.push(y * w, y * w + w - 1);
+  const opaque = edge.filter(p => px[p * 4 + 3] > 200);
+  const plain = opaque.length > edge.length * 0.4;
+  if (plain) {
+    // The background colour: the middle value of the edge, so a few stray pixels don't count.
+    const mid = c => { const v = opaque.map(p => px[p * 4 + c]).sort((m, n) => m - n); return v[v.length >> 1]; };
+    const bg = [mid(0), mid(1), mid(2)];
+    const near = opaque.filter(p => Math.hypot(px[p * 4] - bg[0], px[p * 4 + 1] - bg[1], px[p * 4 + 2] - bg[2]) < 60).length;
+    if (near < opaque.length * 0.8) return { error: "The background isn't one plain colour, so it can't be cut out cleanly. Use it as uploaded." };
+    // How see-through a pixel is: how far its colour is from the background, compared with how far it could be.
+    const alphaOf = i => Math.max(...[0, 1, 2].map(c => {
+      const v = px[i + c], b = bg[c];
+      // Tiny differences are just file noise (pure black next to a background of 1,1,1), not part of the logo.
+      if (Math.abs(v - b) <= 12) return 0;
+      return v > b ? (v - b) / (255 - b) : (b - v) / b;
+    }));
+    const seen = new Uint8Array(w * h);
+    const clear = seeds => {
+      const stack = [...seeds];
+      while (stack.length) {
+        const p = stack.pop();
+        if (seen[p]) continue;
+        seen[p] = 1;
+        const i = p * 4;
+        let a = alphaOf(i);
+        if (a < 0.2) a = 0;
+        // Un-mix the colour from the background, so the rim keeps the logo's own colour and has no light or dark line.
+        if (a > 0 && a < 1) for (let c = 0; c < 3; c++) px[i + c] = Math.max(0, Math.min(255, Math.round((px[i + c] - bg[c]) / a + bg[c])));
+        px[i + 3] = Math.round(Math.min(px[i + 3] / 255, a) * 255);
+        // Spread through the background and soft edges (and the blotches JPEG files leave around letters), but stop
+        // at the solid logo.
+        if (a < 0.65) {
+          const x = p % w;
+          if (x > 0) stack.push(p - 1);
+          if (x < w - 1) stack.push(p + 1);
+          if (p >= w) stack.push(p - w);
+          if (p < w * (h - 1)) stack.push(p + w);
+        }
+      }
+    };
+    clear(edge);
+    // Background closed in by the logo, like the middle of an A, O or R. Small pockets are cleared too; bigger
+    // ones (a white letter inside a badge) stay, and with "holes" off every one stays.
+    if (holes) {
+      const max = Math.round(w * h * 0.003), mark = new Uint8Array(w * h);
+      for (let s = 0; s < w * h; s++) {
+        if (seen[s] || mark[s] || alphaOf(s * 4) >= 0.2) continue;
+        const group = [], st = [s];
+        mark[s] = 1;
+        while (st.length) {
+          const p = st.pop();
+          group.push(p);
+          const x = p % w;
+          for (const q of [x > 0 ? p - 1 : -1, x < w - 1 ? p + 1 : -1, p - w, p + w]) {
+            if (q >= 0 && q < w * h && !seen[q] && !mark[q] && alphaOf(q * 4) < 0.2) { mark[q] = 1; st.push(q); }
+          }
+        }
+        if (group.length <= max) clear(group);
+      }
+    }
+  }
+  if (!plain) {
+    // Already see-through (cut out before, often from a dark background): clean what was left behind. Soft edge
+    // pixels take the colour of the logo right next to them, so there is no dark rim; shadows and smudges further
+    // out are cleared; and a logo that was left slightly see-through is made solid.
+    const R = Math.max(2, Math.round(Math.max(w, h) / 500));
+    const lum = i => 0.3 * px[i] + 0.59 * px[i + 1] + 0.11 * px[i + 2];
+    const solid = i => px[i + 3] >= 200 && lum(i) >= 55;
+    const from = new Int32Array(w * h).fill(-1), dist = new Uint8Array(w * h);
+    let queue = [];
+    for (let p = 0; p < w * h; p++) if (solid(p * 4)) { from[p] = p; queue.push(p); }
+    for (let r = 1; r <= R && queue.length; r++) {
+      const next = [];
+      for (const p of queue) {
+        const x = p % w;
+        for (const q of [x > 0 ? p - 1 : -1, x < w - 1 ? p + 1 : -1, p - w, p + w]) {
+          if (q >= 0 && q < w * h && from[q] === -1) { from[q] = from[p]; dist[q] = r; next.push(q); }
+        }
+      }
+      queue = next;
+    }
+    for (let p = 0; p < w * h; p++) {
+      const i = p * 4;
+      if (px[i + 3] === 0) continue;
+      if (from[p] === -1) { if (px[i + 3] < 200) px[i + 3] = 0; continue; } // a shadow or smudge (solid dark parts of the design stay)
+      if (from[p] === p) { px[i + 3] = 255; continue; } // the logo itself: fully solid
+      const j = from[p] * 4;
+      px[i] = px[j]; px[i + 1] = px[j + 1]; px[i + 2] = px[j + 2];
+      // A little further out: softer, so the edge stays smooth.
+      px[i + 3] = Math.round(px[i + 3] * (dist[p] > 1 ? 0.6 : 1));
+    }
+  }
+  // Clear tiny specks left floating in the background.
+  const label = new Int32Array(w * h).fill(-1), small = Math.max(12, Math.round(w * h * 0.00015));
+  for (let s = 0; s < w * h; s++) {
+    if (label[s] !== -1 || px[s * 4 + 3] < 24) continue;
+    const group = [], st = [s];
+    label[s] = s;
+    while (st.length) {
+      const p = st.pop();
+      group.push(p);
+      const x = p % w;
+      for (const q of [x > 0 ? p - 1 : -1, x < w - 1 ? p + 1 : -1, p - w, p + w]) {
+        if (q >= 0 && q < w * h && label[q] === -1 && px[q * 4 + 3] >= 24) { label[q] = s; st.push(q); }
+      }
+    }
+    if (group.length <= small) for (const p of group) px[p * 4 + 3] = 0;
+  }
+  // Trim the empty edges, keeping a little room.
+  let x0 = w, y0 = h, x1 = -1, y1 = -1;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (px[(y * w + x) * 4 + 3] > 12) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  }
+  if (x1 < 0) return { error: 'Nothing was left after cutting out. Use it as uploaded.' };
+  const pad = Math.round(Math.max(x1 - x0, y1 - y0) * 0.02);
+  x0 = Math.max(0, x0 - pad); y0 = Math.max(0, y0 - pad); x1 = Math.min(w - 1, x1 + pad); y1 = Math.min(h - 1, y1 + pad);
+  ctx.putImageData(img, 0, 0);
+  const out = document.createElement('canvas');
+  out.width = x1 - x0 + 1; out.height = y1 - y0 + 1;
+  out.getContext('2d').drawImage(canvas, x0, y0, out.width, out.height, 0, 0, out.width, out.height);
+  return { blob: await new Promise(r => out.toBlob(r, 'image/png')) };
+}
 function renderLogo(l) {
+  logoState = l;
   if (document.activeElement !== $('#logoText')) $('#logoText').value = l.text || '';
   $('#logoCorner').value = l.corner || 'top-right';
   if (document.activeElement !== $('#logoSize')) $('#logoSize').value = l.size ?? 10;
-  if (document.activeElement !== $('#logoOpacity')) $('#logoOpacity').value = l.opacity ?? 0.9;
+  if (document.activeElement !== $('#logoOpacity')) $('#logoOpacity').value = l.opacity ?? 1;
   $('#logoOn').classList.toggle('live', !!l.on);
   $('#logoOn').textContent = l.on ? '● Logo showing' : 'Show logo';
   $('#logoRemove').disabled = !l.image;
-  $('#logoStatus').textContent = l.image ? 'Using your uploaded picture (text is used when there is no picture).' : '';
+  $('#logoStyle').value = l.style || 'plain';
+  const cut = !!l.image && !!l.cutout && l.image === l.cutout;
+  $('#logoCutRow').classList.toggle('hidden', !l.image);
+  $('#logoAsIs').classList.toggle('on', !!l.image && !cut);
+  $('#logoCut').classList.toggle('on', cut);
+  $('#logoHoles').checked = l.cutHoles !== false;
+  $('#logoThumb').innerHTML = l.image ? `<img src="${escapeHtml(l.image)}" alt="">` : '';
+  if (!logoBusy) {
+    $('#logoStatus').textContent = !l.image ? ''
+      : cut ? '✓ Cleaned up: background taken out, dark rims and smudges cleared, empty edges trimmed. Press "As uploaded" to use your picture exactly as it was.'
+      : 'Showing your picture exactly as uploaded. Press "✂ Cut out background" to take out a plain background.';
+  }
 }
 const sendLogo = patch => api.send('POST', '/api/logo', patch);
 const pushLogoText = debounce(() => sendLogo({ text: $('#logoText').value.trim() }), 400);
@@ -1793,7 +2194,35 @@ const pushLogoLook = debounce(() => sendLogo({ size: Number($('#logoSize').value
 ['logoSize', 'logoOpacity'].forEach(id => $(`#${id}`).addEventListener('input', pushLogoLook));
 $('#logoOn').addEventListener('click', () => sendLogo({ on: true }));
 $('#logoOff').addEventListener('click', () => sendLogo({ on: false }));
-$('#logoRemove').addEventListener('click', () => sendLogo({ image: '' }));
+$('#logoRemove').addEventListener('click', () => sendLogo({ image: '', original: '', cutout: '' }));
+$('#logoStyle').addEventListener('change', e => sendLogo({ style: e.target.value }));
+$('#logoAsIs').addEventListener('click', () => logoState?.original && sendLogo({ image: logoState.original }));
+$('#logoCut').addEventListener('click', async () => {
+  const l = logoState;
+  if (!l?.original) return;
+  // Already made by this version of the cut-out: just switch to it.
+  if (l.cutout && l.cutVersion === CUT_VERSION) { sendLogo({ image: l.cutout }); return; }
+  logoBusy = true;
+  $('#logoStatus').textContent = 'Cutting out the background…';
+  try {
+    const blob = await fetch(l.original).then(r => r.blob());
+    if (/svg|gif/i.test(blob.type)) { $('#logoStatus').textContent = 'Drawings (SVG) and animations (GIF) are used as they are.'; return; }
+    const res = await cutOutLogo(blob, { holes: l.cutHoles !== false }).catch(() => ({ error: "That picture couldn't be cut out. Use it as uploaded." }));
+    if (res.error) { $('#logoStatus').textContent = res.error; return; }
+    const up = await uploadMedia(new File([res.blob], 'logo-cutout.png', { type: 'image/png' }));
+    if (up.error) { $('#logoStatus').textContent = up.error; return; }
+    logoBusy = false;
+    await sendLogo({ image: up.url, cutout: up.url, cutVersion: CUT_VERSION });
+  } finally {
+    logoBusy = false;
+  }
+});
+// Changing this makes the cut-out again (if it is in use) with the new choice.
+$('#logoHoles').addEventListener('change', async e => {
+  const wasCut = !!logoState?.cutout && logoState.image === logoState.cutout;
+  await sendLogo({ cutHoles: e.target.checked, cutout: '', ...(wasCut ? { image: logoState.original } : {}) });
+  if (wasCut) { logoState = { ...logoState, cutHoles: e.target.checked, cutout: '' }; $('#logoCut').click(); }
+});
 $('#logoFile').addEventListener('change', async e => {
   const file = e.target.files[0];
   if (!file) return;
@@ -1801,7 +2230,8 @@ $('#logoFile').addEventListener('change', async e => {
   const res = await uploadMedia(file);
   e.target.value = '';
   if (res.error) { $('#logoStatus').textContent = res.error; return; }
-  sendLogo({ image: res.url, on: true });
+  // Shown exactly as designed. "Cut out background" is there for logos on a plain background.
+  sendLogo({ image: res.url, original: res.url, cutout: '', on: true });
 });
 
 // ---------- Phone, Stream Deck, backup ----------
@@ -1817,6 +2247,8 @@ async function renderPhone() {
     ['next', 'Next (verse, note line or song section)'], ['prev', 'Previous'], ['clear', 'Clear the screen'],
     ['order-next', 'Next in the order of service'], ['order-prev', 'Previous in the order'],
     ['ticker-on', 'Start the ticker'], ['ticker-off', 'Stop the ticker'], ['logo-on', 'Show the logo'], ['logo-off', 'Hide the logo'],
+    ['preacher-on', 'Show the preacher and sermon title'], ['preacher-off', 'Hide the preacher and sermon title'],
+    ['social-on', 'Show the social media corner'], ['social-off', 'Hide the social media corner'],
   ];
   $('#remoteList').innerHTML = cmds.map(([c, label]) => `<div class="remote"><span>${label}</span><code class="copy">${escapeHtml(`${base}/api/remote/${c}`)}</code></div>`).join('');
 }
@@ -1862,6 +2294,8 @@ $('#restoreBtn').addEventListener('click', e => {
 
 // ---------- Setup URLs ----------
 $('#urlOverlay').textContent = `${location.origin}/overlay.html`;
+$('#urlMain').textContent = `${location.origin}/overlay.html?scene=main`;
+$('#urlScripture').textContent = `${location.origin}/overlay.html?scene=scripture`;
 $('#urlControl').textContent = `${location.origin}/control.html`;
 // Narrow windows (like an OBS dock) start with this closed so it doesn't push the tabs down.
 if (window.innerWidth <= 900) $('#obsSetup').removeAttribute('open');
@@ -1936,6 +2370,7 @@ const onStoreChange = {
     renderOrder();
   },
   people: () => names.load(),
+  preachers: () => loadPreachers(),
   messages: () => messages.load(),
   giving(value) {
     setUnfocused('#givTag', value.tag || '');
