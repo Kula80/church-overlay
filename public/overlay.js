@@ -1,13 +1,13 @@
 // Output page - add to OBS as a Browser Source (1920x1080).
 const stage = document.getElementById('stage');
-// Which OBS scene this page is for: all (everything, as before), main (preacher, ticker, social media,
-// logo), scripture (only the verses, songs, points and other items), or one part on its own (name, social,
+// Which OBS scene this page is for: all (everything, as before), main (names, preacher, ticker, social
+// media, logo), scripture (only the verses, songs, points and other items), or one part on its own (name, social,
 // ticker, logo) so it can be moved and sized by itself in OBS.
 const PARTS = {
-  all: ['items', 'preacher', 'ticker', 'social', 'logo'],
-  main: ['preacher', 'ticker', 'social', 'logo'],
-  scripture: ['items'],
-  name: ['preacher'],
+  all: ['items', 'names', 'preacher', 'ticker', 'social', 'logo'],
+  main: ['names', 'preacher', 'ticker', 'social', 'logo'],
+  scripture: ['items', 'names'],
+  name: ['names', 'preacher'],
   social: ['social'],
   ticker: ['ticker'],
   logo: ['logo'],
@@ -195,7 +195,8 @@ function render(item) {
   // Split screen uses the full screen look, in the half the camera doesn't use. A name stays a normal
   // lower third over the whole camera.
   const split = theme?.layout === 'split' && item.type !== 'name';
-  lt.classList.toggle('full', theme?.layout === 'full' || split);
+  // On the main scene a name never goes full screen, so it can't cover the camera.
+  lt.classList.toggle('full', (theme?.layout === 'full' && has('items')) || split);
   lt.classList.toggle('split', split);
   lt.classList.toggle('cam-right', theme?.splitSide === 'right');
   stage.classList.toggle('split-on', split);
@@ -294,8 +295,9 @@ function onState(s) {
   if (s.logo) applyLogo(s.logo);
   if (s.preacher) applyPreacher(s.preacher);
   if (s.social) applySocial(s.social);
-  // Items (verses, songs, names from the Names tab...) belong to the scripture scene.
-  show(has('items') ? s.live : null);
+  // Verses, songs and the rest belong to the scripture scene. The main scene has only the name from the Names
+  // tab, which stays up while those show.
+  show((has('items') ? s.live : has('names') ? s.mainName : null) || null);
 }
 
 // ---------- Full screen background picture or video ----------
@@ -321,7 +323,7 @@ let tickerBackTimer = null;
 let preacherOn = false; // on in the panel, even when this page doesn't draw it (it may be another OBS source)
 function nameShowing() {
   const preacherUp = preacherOn && !(SCENE === 'all' && liveType);
-  return preacherUp || (has('items') && liveType === 'name');
+  return preacherUp || (has('names') && liveType === 'name');
 }
 function updateTickerAway(now = false) {
   const away = tickerOn && tickerHideForNames && nameShowing();

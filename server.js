@@ -77,6 +77,7 @@ function writeJSON(file, value) {
 // What is on screen right now + the look of the lower third.
 const state = {
   live: null,
+  mainName: null, // the name on the main scene: stays up while verses and songs show on the scripture scene
   theme: { ...DEFAULT_THEME, ...readJSON('theme.json', {}) },
 };
 // Earlier versions were slightly see-through by default (0.88 and 0.9): now solid unless changed by hand.
@@ -94,6 +95,19 @@ state.auto = {
   on: false, item: null, nextAt: null, hideAt: null,
 };
 const AUTO_SRC = 'auto';
+
+// A name also goes on the main scene, and stays there when something else is shown or hidden.
+// Hiding the name itself, or clearing everything (all), takes it down.
+function setLive(item, all = false) {
+  if (item?.type === 'name') state.mainName = item;
+  else if (!item && (all || state.live?.type === 'name')) state.mainName = null;
+  state.live = item || null;
+}
+// Takes down whatever the timer put up.
+function clearAuto() {
+  if (state.live?.src === AUTO_SRC) setLive(null);
+  if (state.mainName?.src === AUTO_SRC) state.mainName = null;
+}
 
 // Scrolling ticker along the bottom: separate from the lower third, so both can show.
 // The text is kept, but it always starts off.
@@ -149,14 +163,14 @@ function autoTick() {
   const now = Date.now();
   let changed = false;
   if (a.hideAt && now >= a.hideAt) {
-    if (state.live?.src === AUTO_SRC) state.live = null;
+    clearAuto();
     a.hideAt = null;
     a.nextAt = a.on ? now + a.hideFor * UNIT_MS[a.hideUnit] : null;
     changed = true;
   }
   // Wait for a free screen so it never covers a verse or song.
   if (a.on && a.item && a.nextAt && now >= a.nextAt && !state.live) {
-    state.live = { ...a.item, src: AUTO_SRC };
+    setLive({ ...a.item, src: AUTO_SRC });
     a.hideAt = now + a.showFor * UNIT_MS[a.showUnit];
     a.nextAt = null;
     changed = true;
@@ -237,7 +251,7 @@ function storeChanged(key, from) {
 const REMOTE = ['next', 'prev', 'clear', 'order-next', 'order-prev', 'ticker-on', 'ticker-off', 'logo-on', 'logo-off',
   'preacher-on', 'preacher-off', 'social-on', 'social-off'];
 function remoteCommand(cmd, arg) {
-  if (cmd === 'clear') { state.live = null; broadcast(); return; }
+  if (cmd === 'clear') { setLive(null, true); broadcast(); return; }
   if (cmd === 'ticker-on' || cmd === 'ticker-off') { state.ticker.on = cmd === 'ticker-on'; broadcast(); return; }
   if (cmd === 'logo-on' || cmd === 'logo-off') { state.logo.on = cmd === 'logo-on'; writeJSON('logo.json', state.logo); broadcast(); return; }
   if (cmd === 'preacher-on' || cmd === 'preacher-off') { stopPreacherTimer(); state.preacher.on = cmd === 'preacher-on'; broadcast(); return; }
@@ -332,8 +346,10 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (p === '/api/live' && req.method === 'POST') {
-      const { live } = await readBody(req);
-      state.live = live || null;
+      const body = await readBody(req);
+      // mainName on its own changes only the name on the main scene.
+      if (body.mainName !== undefined) state.mainName = body.mainName || null;
+      else setLive(body.live, body.all === true);
       broadcast();
       return send(res, 200, { ok: true });
     }
@@ -346,17 +362,18 @@ const server = http.createServer(async (req, res) => {
       a.hideFor = Math.max(1, Number(a.hideFor) || 1);
       if (!UNIT_MS[a.showUnit]) a.showUnit = 'sec';
       if (!UNIT_MS[a.hideUnit]) a.hideUnit = 'min';
-      const showing = state.live?.src === AUTO_SRC;
       if (body.on === false) {
-        if (showing) state.live = null;
+        clearAuto();
         Object.assign(a, { on: false, item: null, nextAt: null, hideAt: null });
       } else if (body.on === true && body.item) {
         // Start (or switch to another name): show it straight away.
-        if (showing) state.live = null;
+        clearAuto();
         Object.assign(a, { on: true, item: body.item, nextAt: Date.now(), hideAt: null });
       } else if (body.item && a.on) {
         a.item = body.item; // e.g. letter case changed
-        if (showing) state.live = { ...a.item, src: AUTO_SRC };
+        const item = { ...a.item, src: AUTO_SRC };
+        if (state.live?.src === AUTO_SRC) setLive(item);
+        else if (state.mainName?.src === AUTO_SRC) state.mainName = item;
       }
       saveAuto();
       autoTick();

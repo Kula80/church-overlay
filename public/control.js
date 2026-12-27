@@ -46,10 +46,17 @@ function lsSet(key, value) { try { localStorage.setItem(key, value); } catch {} 
 
 // ---------- Live state ----------
 let live = null;
+let mainName = null; // the name on the main scene, which stays up while verses and songs show
 let theme = {};
 
 const goLive = item => api.send('POST', '/api/live', { live: item });
 const clearLive = () => api.send('POST', '/api/live', { live: null });
+const clearAll = () => api.send('POST', '/api/live', { live: null, all: true });
+// Hides a name wherever it is up, leaving a verse or song alone.
+const hideName = matches => {
+  if (live?.type === 'name' && matches(live)) clearLive();
+  else if (mainName && matches(mainName)) api.send('POST', '/api/live', { mainName: null });
+};
 
 function describe(item) {
   if (!item) return 'Nothing on screen';
@@ -130,18 +137,24 @@ function showScreen(sc) {
 }
 
 let connected = true;
+function describeAll() {
+  if (!mainName || live?.type === 'name') return describe(live);
+  const name = `Main scene: ${mainName.name}`;
+  return live ? `${describe(live)} · ${name}` : name;
+}
 function onState(s) {
   live = s.live;
+  mainName = s.mainName || null;
   theme = s.theme;
   lastState = s;
   postToPreview();
   if (!live) showFit(null);
-  $('#onair').classList.toggle('live', !!live);
+  $('#onair').classList.toggle('live', !!live || !!mainName);
   // The server has stopped (its window was closed): buttons do nothing until it's back, so say so.
-  $('#onairText').textContent = connected ? describe(live) : '⚠ Not connected. Is the Church Overlay window still open?';
+  $('#onairText').textContent = connected ? describeAll() : '⚠ Not connected. Is the Church Overlay window still open?';
   $('#onair').classList.toggle('offline', !connected);
   $$('[data-src]').forEach(el => {
-    el.classList.toggle('live', !!live && el.dataset.src === live.src);
+    el.classList.toggle('live', (!!live && el.dataset.src === live.src) || (!!mainName && el.dataset.src === mainName.src));
     if (!el.classList.contains('live')) el.classList.remove('stale');
   });
   markScripturesStale();
@@ -1375,13 +1388,14 @@ function savedList({ key, listEl, toLive, label, onTimer, onRender, isShowing, e
           <button class="btn small" data-del="${i}">✕</button>
         </div>
       </div>`).join('') : `<p class="hint">${empty}</p>`;
-    if (live) onState({ live, theme });
+    if (live || mainName) onState({ ...lastState, live, mainName, theme });
     onRender?.(items);
   };
   listEl.addEventListener('click', e => {
     const { show, hide, timer, del } = e.target.dataset;
     if (show !== undefined) goLive({ ...toLive(items[show]), src: `${key}:${show}` });
-    if (hide !== undefined && live && (live.src === `${key}:${hide}` || isShowing?.(items[hide], live))) clearLive();
+    if (hide !== undefined && key === 'people') hideName(l => l.src === `${key}:${hide}` || isShowing(items[hide], l));
+    else if (hide !== undefined && live && (live.src === `${key}:${hide}` || isShowing?.(items[hide], live))) clearLive();
     if (timer !== undefined) onTimer(items[timer]);
     if (del !== undefined) { items.splice(Number(del), 1); store.set(key, items); render(); }
   });
@@ -1413,6 +1427,7 @@ for (const [field, sel] of Object.entries(caseSelects)) {
     // Re-show the name on screen with the new case.
     if (lastAuto?.on && lastAuto.item.type === 'name') sendAuto({ item: nameItem(lastAuto.item.orig) });
     if (live?.type === 'name' && live.orig && live.src !== 'auto') goLive({ ...nameItem(live.orig), src: live.src });
+    else if (mainName?.orig && mainName.src !== 'auto') api.send('POST', '/api/live', { mainName: { ...nameItem(mainName.orig), src: mainName.src } });
   });
 }
 
@@ -1489,7 +1504,7 @@ $('#nameShow').addEventListener('click', () => {
   if (p.name) goLive({ ...nameItem(p), src: 'name:typed' });
 });
 $('#nameHide').addEventListener('click', () => {
-  if (live?.type === 'name' && (live.src === 'name:typed' || samePerson(readName(), live.orig))) clearLive();
+  hideName(l => l.src === 'name:typed' || samePerson(readName(), l.orig));
 });
 $('#nameTimer').addEventListener('click', () => toggleTimer(readName()));
 for (const id of ['#nameName', '#nameRole']) {
@@ -1741,7 +1756,7 @@ $('#orderList').addEventListener('click', e => {
 
 // ---------- Keyboard ----------
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') { clearLive(); return; }
+  if (e.key === 'Escape') { clearAll(); return; }
   const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName) || document.activeElement.isContentEditable;
   if (typing || e.ctrlKey || e.altKey || e.metaKey) return; // Ctrl+N, Alt+Left and so on belong to the browser
   if (e.key === 'n' || e.key === 'N') { if (order.length) stepOrder(1); return; }
@@ -1757,7 +1772,7 @@ function stepActive(step) {
   if (activeTab === 'notes' && outlineItems.length) showOutline(Math.max(0, Math.min(outlineItems.length - 1, outlineIndex + step)));
   if (activeTab === 'songs' && songSlides.length) showSongSlide(Math.max(0, Math.min(songSlides.length - 1, songIndex + step)));
 }
-$('#clearBtn').addEventListener('click', clearLive);
+$('#clearBtn').addEventListener('click', clearAll);
 
 // ---------- Giving ----------
 const givEditor = createRichEditor({ source: $('#givLines'), box: $('#givBox'), toolbar: $('#givBar') });

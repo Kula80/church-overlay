@@ -372,8 +372,8 @@ html, body {
   outline: 4px dashed #ffd54a; outline-offset: 8px; }
 #stage.moving .preacher { transform: none !important; }
 .lt-title:empty, .lt-text:empty { display: none; }
-/* With everything on one page, a verse or song takes the preacher's place for a moment. */
-#stage.scene-all.item-on .preacher { opacity: 0; transform: translateY(40px); }
+/* A name (or, with everything on one page, a verse or song) takes the preacher's place for a moment. */
+#stage.item-on .preacher { opacity: 0; transform: translateY(40px); }
 
 /* Social media handles, one at a time in a corner. */
 .social {
